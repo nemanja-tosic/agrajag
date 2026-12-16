@@ -5,6 +5,7 @@ import {
 import {
   Denormalized,
   Endpoints,
+  MutateEndpointBody,
   RelatedEndpointsWithBody,
   RelatedEndpointsWithoutBody,
   Stored,
@@ -179,20 +180,10 @@ export abstract class BaseEndpointFactory<
 
             await using external = this.createExternal(definition);
 
-            const entity: Denormalized<TDefinition> = {
-              id: body.data.id,
-              ...body.data.attributes,
-              ...Object.fromEntries(
-                Object.entries(body.data.relationships ?? {}).map(
-                  ([key, value]) =>
-                    Array.isArray(value!.data)
-                      ? [key, value!.data.map(d => ({ id: d.id }))]
-                      : [key, { id: value!.data?.id }],
-                ),
-              ),
-            };
-
-            const data = await external.post(entity, params);
+            const data = await external.post(
+              this.#entityOf(body.data),
+              params,
+            );
             await external.saveUow?.();
             if (!data) {
               return;
@@ -282,20 +273,10 @@ export abstract class BaseEndpointFactory<
 
             await using external = this.createExternal(definition);
 
-            const entity = {
-              id: body.data.id,
-              ...body.data.attributes,
-              ...Object.fromEntries(
-                Object.entries(body.data.relationships ?? {}).map(
-                  ([key, value]) =>
-                    Array.isArray(value!.data)
-                      ? [key, value!.data.map(d => ({ id: d.id }))]
-                      : [key, { id: value!.data?.id }],
-                ),
-              ),
-            };
-
-            const data = await external.patch(entity, params);
+            const data = await external.patch(
+              this.#entityOf(body.data),
+              params,
+            );
             await external.saveUow?.();
             if (!data) {
               return;
@@ -349,8 +330,12 @@ export abstract class BaseEndpointFactory<
           .filter(key => entity[key] === undefined)
           .map(async key => {
             const relationshipId = entity[this.normalizedRelKey(key)];
-            if (relationshipId === undefined) {
-              return [key, undefined];
+            if (relationshipId == null) {
+              // a to-one with no id is none; a to-many with no ids is left out, as before
+              return [
+                key,
+                Array.isArray(definition.relationships[key]) ? undefined : null,
+              ];
             }
 
             return [key, await relationship(relationshipId as string[])];
@@ -374,6 +359,37 @@ export abstract class BaseEndpointFactory<
     return copy as Denormalized<TDefinition>;
   }
 
+  // A record built at runtime cannot satisfy Denormalized of a type parameter.
+  #entityOf({
+    id,
+    attributes,
+    relationships = {},
+  }: MutateEndpointBody<TDefinition>['data']): Denormalized<TDefinition> {
+    return {
+      id,
+      ...attributes,
+      ...Object.fromEntries(
+        Object.entries(relationships).map(([key, linkage]) => [
+          key,
+          this.#linkedOf(linkage),
+        ]),
+      ),
+    } as Denormalized<TDefinition>;
+  }
+
+  // A to-one sent as `data: null` is none, and reaches the resolver as null.
+  #linkedOf({ data }: ResourceLinkage): Linked | Linked[] | null {
+    if (data === null) {
+      return null;
+    }
+
+    if (Array.isArray(data)) {
+      return data.map(({ id }) => ({ id }));
+    }
+
+    return { id: data.id };
+  }
+
   protected normalizedRelKey(key: string): string {
     const isPlural = key.endsWith('s');
     const singularKey = isPlural ? key.slice(0, -1) : key;
@@ -381,3 +397,5 @@ export abstract class BaseEndpointFactory<
     return isPlural ? `${singularKey}Ids` : `${singularKey}Id`;
   }
 }
+
+type Linked = { id: string };

@@ -103,11 +103,14 @@ type IdPlusAttributesOutput<TSchema extends ResourceDefinition> = {
 export type Stored<TSchema extends ResourceDefinition> = Flavor<
   IdPlusAttributesOutput<TSchema> & {
     [K in keyof TSchema['relationships']]: TSchema['relationships'][K] extends ResourceDefinition
-      ?
+      ? // a to-one: null when there is none; undefined when the row does not hold it,
+        // so its id column (`<key>Id`) is looked up
           | {
               id: z.infer<TSchema['relationships'][K]['schema']['shape']['id']>;
             }
           | Stored<TSchema['relationships'][K]>
+          | null
+          | undefined
       : TSchema['relationships'][K] extends ResourceDefinition[]
         ?
             | {
@@ -116,7 +119,9 @@ export type Stored<TSchema extends ResourceDefinition> = Flavor<
                 >[];
               }
             | Stored<TSchema['relationships'][K][number]>[]
-        : {};
+        : // only the wide, unparameterised definition gets here: any value, so a
+          // specific Stored, none to-ones included, stays assignable to it
+          unknown;
   },
   'Denormalized'
 >;
@@ -127,10 +132,12 @@ type Flavor<T, F> = T & { _flavor?: F };
 export type Denormalized<TSchema extends ResourceDefinition> = Flavor<
   IdPlusAttributesOutput<TSchema> & {
     [K in keyof TSchema['relationships']]?: TSchema['relationships'][K] extends ResourceDefinition
-      ? Denormalized<TSchema['relationships'][K]>
+      ? // a to-one: null when the document says there is none; undefined when it does not carry it
+        Denormalized<TSchema['relationships'][K]> | null
       : TSchema['relationships'][K] extends ResourceDefinition[]
         ? Denormalized<TSchema['relationships'][K][number]>[]
-        : {};
+        : // only the wide, unparameterised definition gets here, as in Stored
+          unknown;
   },
   'Denormalized'
 >;
