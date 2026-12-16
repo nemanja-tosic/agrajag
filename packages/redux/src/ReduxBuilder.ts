@@ -72,7 +72,10 @@ export class ReduxBuilder<
       baseQuery: fetchBaseQuery({
         ...baseQueryArgs,
         paramsSerializer: params =>
-          qs.stringify(params, { commaRoundTrip: true }),
+          qs.stringify(params, {
+            arrayFormat: 'comma',
+            encodeValuesOnly: true,
+          }),
       }),
       ...options,
     });
