@@ -241,13 +241,29 @@ export class ReduxServerBuilder<
           return [];
         }
 
-        const related = Array.isArray(rel) ? rel[0] : rel;
+        const { type } = unwrapRelationship(rel);
+
         return [
-          related.type,
-          { type: related.type, id: (response[key] as { id: string }).id },
+          type,
+          ...this.#relatedIds(
+            response[key] as Linked | Linked[] | null | undefined,
+          ).map(id => ({ type, id })),
         ];
       }),
     ] as TagDescription<TagTypes>[];
+  }
+
+  // A to-one answered as none has no id to tag; its type's tag still refreshes what it pointed to.
+  #relatedIds(related: Linked | Linked[] | null | undefined): string[] {
+    if (related == null) {
+      return [];
+    }
+
+    if (Array.isArray(related)) {
+      return related.map(({ id }) => id);
+    }
+
+    return [related.id];
   }
 
   // TODO: we should invalidate tags based on include relationships
@@ -285,6 +301,8 @@ export class ReduxServerBuilder<
     ] as TagDescription<TagTypes>[];
   }
 }
+
+type Linked = { id: string };
 
 export type ReduxEndpoints<
   ReducerPath extends string,

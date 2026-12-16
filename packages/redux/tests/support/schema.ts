@@ -11,3 +11,7 @@ export const comments = createSchema(
   z.object({ text: z.string() }),
   { relationships: { user: () => user } },
 );
+
+export const reviews = createSchema('reviews', z.object({ text: z.string() }), {
+  relationships: { reviewer: () => user },
+});

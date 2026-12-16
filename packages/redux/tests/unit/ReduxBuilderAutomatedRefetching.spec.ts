@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { match } from 'sinon';
-import { comments, user } from '../support/schema.js';
+import { comments, reviews, user } from '../support/schema.js';
 import {
   createPatchRequest,
   createPostRequest,
@@ -318,6 +318,50 @@ describe('ReduxBuilder automated refetching', () => {
           comments: [{ id: 'comments/1', text: 'test' }],
         },
       ]),
+    );
+  });
+
+  it('should refetch what a to-one answered as none pointed to', async () => {
+    const { api, store, stubFetchFn } = getApi();
+
+    stubFetchFn
+      .withArgs(match({ url: 'http://localhost:3000/users?', method: 'GET' }))
+      .onFirstCall()
+      .resolves(createResponse(user, [{ id: 'users/1', fullName: 'Test' }]))
+      .onSecondCall()
+      .resolves(createResponse(user, [{ id: 'users/1', fullName: 'Tested' }]));
+
+    stubFetchFn
+      .withArgs(
+        match({
+          url: 'http://localhost:3000/reviews?include=reviewer',
+          method: 'POST',
+        }),
+      )
+      .resolves(
+        createResponse(
+          reviews,
+          { id: 'reviews/1', text: 'Test', reviewer: null },
+          { include: ['reviewer'] },
+        ),
+      );
+
+    await store.dispatch(api.endpoints.getUsers.initiate({}));
+
+    await store.dispatch(
+      api.endpoints.postReviews.initiate({
+        include: ['reviewer'],
+        ...createPostRequest(reviews, {
+          type: 'reviews',
+          attributes: { text: 'Test' },
+        }),
+      }),
+    );
+
+    const secondGet = await store.dispatch(api.endpoints.getUsers.initiate({}));
+
+    expect(secondGet.data).to.deep.equal(
+      createDenormalized(user, [{ id: 'users/1', fullName: 'Tested' }]),
     );
   });
 });

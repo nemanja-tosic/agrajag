@@ -1,6 +1,7 @@
 import { DefinitionCollection } from 'agrajag';
-import { user, comments } from './schema.js';
+import { user, comments, reviews } from './schema.js';
 
 export const definitions = new DefinitionCollection()
   .addDefinition(user)
-  .addDefinition(comments);
+  .addDefinition(comments)
+  .addDefinition(reviews);
