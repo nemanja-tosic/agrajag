@@ -7,7 +7,7 @@ export function getApi() {
   const stubFetchFn = stub();
 
   const api = new ReduxBuilder().addDefinitions(definitions).build({
-    baseQueryArgs: { baseUrl: 'http://localhost:3000' },
+    baseQueryArgs: { baseUrl: 'http://localhost:3000', fetchFn: stubFetchFn },
     endpoints: () => ({}),
   });
 
