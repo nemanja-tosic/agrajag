@@ -179,22 +179,38 @@ export class HonoServerBuilder extends ServerBuilder {
     }
   }
 
+  /**
+   * The request's params. `include` and each `fields[type]` are lists however they were sent —
+   * comma-joined (`include=a,b`), one value (`fields[users]=name`, which `qs` leaves a string) or
+   * indexed (`include[0]=a`) — so a resolver never reads a field name as a string to search.
+   */
   #extractParams(c: any): any {
     const { filter, ...query } = c.req.query();
-    const parsed = qs.parse(query, { comma: true }) as Record<string, unknown>;
+    const { include, fields, ...parsed } = qs.parse(query, {
+      comma: true,
+    }) as Record<string, unknown>;
     const context = { ...c.var };
-
-    if (typeof parsed.include === 'string') {
-      parsed.include = parsed.include.split(',');
-    }
 
     return {
       ...c.req.param(),
       ...parsed,
+      ...(include !== undefined && { include: this.#listOf(include) }),
+      ...(fields !== undefined && {
+        fields: Object.fromEntries(
+          Object.entries(fields as Record<string, unknown>).map(
+            ([type, names]) => [type, this.#listOf(names)],
+          ),
+        ),
+      }),
       filter,
       user: context.user,
       context,
     };
+  }
+
+  /** A list param as a list: one value, or comma-joined ones, split; a list kept. */
+  #listOf(value: unknown): unknown {
+    return typeof value === 'string' ? value.split(',') : value;
   }
 
   build(): Hono {
