@@ -12,7 +12,7 @@ describe('ReduxBuilder GET methods', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/users?include%5B0%5D=comments',
+          url: 'http://localhost:3000/users?include=comments',
           method: 'GET',
         }),
       )
@@ -43,7 +43,7 @@ describe('ReduxBuilder GET methods', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/users/users%2F1?include%5B0%5D=comments',
+          url: 'http://localhost:3000/users/users%2F1?include=comments',
           method: 'GET',
         }),
       )

@@ -12,7 +12,7 @@ describe('ReduxBuilder PATCH method', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/users/users%2F1?include%5B0%5D=comments',
+          url: 'http://localhost:3000/users/users%2F1?include=comments',
           method: 'PATCH',
         }),
       )
