@@ -54,7 +54,7 @@ describe('ReduxBuilder automated refetching', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/users?include=comments',
+          url: 'http://localhost:3000/users?include%5B0%5D=comments',
           method: 'GET',
         }),
       )
@@ -177,7 +177,7 @@ describe('ReduxBuilder automated refetching', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/users?include=comments',
+          url: 'http://localhost:3000/users?include%5B0%5D=comments',
           method: 'GET',
         }),
       )
@@ -267,7 +267,7 @@ describe('ReduxBuilder automated refetching', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/users?include=comments',
+          url: 'http://localhost:3000/users?include%5B0%5D=comments',
           method: 'GET',
         }),
       )
@@ -334,7 +334,7 @@ describe('ReduxBuilder automated refetching', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/reviews?include=reviewer',
+          url: 'http://localhost:3000/reviews?include%5B0%5D=reviewer',
           method: 'POST',
         }),
       )

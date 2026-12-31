@@ -12,7 +12,7 @@ describe('ReduxBuilder POST method', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/users?include=comments',
+          url: 'http://localhost:3000/users?include%5B0%5D=comments',
           method: 'POST',
         }),
       )
@@ -51,7 +51,7 @@ describe('ReduxBuilder POST method', () => {
     stubFetchFn
       .withArgs(
         match({
-          url: 'http://localhost:3000/comments?include=user',
+          url: 'http://localhost:3000/comments?include%5B0%5D=user',
           method: 'POST',
         }),
       )

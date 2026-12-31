@@ -158,6 +158,7 @@ __metadata:
     agrajag: "workspace:*"
     chai: "npm:5.2.1"
     change-case: "npm:5.4.4"
+    hono: "npm:4.12.25"
     mocha: "npm:11.7.1"
     qs: "npm:6.14.0"
     react: "npm:19.2.7"
