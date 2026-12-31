@@ -151,6 +151,53 @@ describe('HonoServerBuilder include parsing', () => {
   });
 });
 
+describe('HonoServerBuilder sparse fieldset parsing', () => {
+  const stubSchema = {} as ResourceDefinition;
+  const stubEndpointSchema = () => ({}) as EndpointSchema;
+
+  const captureFields = () => {
+    const captured: { fields?: unknown } = {};
+    const builder = new HonoServerBuilder(new Hono());
+    builder.addGet(
+      stubSchema,
+      stubEndpointSchema,
+      '/things',
+      async (params, respond) => {
+        captured.fields = (params as { fields?: unknown }).fields;
+        await respond({ body: { data: [] }, status: 200 });
+      },
+    );
+    return { app: builder.build(), captured };
+  };
+
+  it('reads a single-value fieldset as a one-element list', async () => {
+    const { app, captured } = captureFields();
+    await app.request('/things?fields[users]=name');
+    expect(captured.fields).to.deep.equal({ users: ['name'] });
+  });
+
+  it('reads comma-joined fieldsets as lists, each type its own', async () => {
+    const { app, captured } = captureFields();
+    await app.request('/things?fields[users]=name,email&fields[companies]=pib');
+    expect(captured.fields).to.deep.equal({
+      users: ['name', 'email'],
+      companies: ['pib'],
+    });
+  });
+
+  it('reads indexed fieldsets as lists', async () => {
+    const { app, captured } = captureFields();
+    await app.request('/things?fields%5Busers%5D%5B0%5D=name');
+    expect(captured.fields).to.deep.equal({ users: ['name'] });
+  });
+
+  it('leaves absent fieldsets undefined', async () => {
+    const { app, captured } = captureFields();
+    await app.request('/things');
+    expect(captured.fields).to.equal(undefined);
+  });
+});
+
 describe('HonoServerBuilder handler rejection', () => {
   const stubSchema = {} as ResourceDefinition;
   const stubEndpointSchema = () => ({}) as EndpointSchema;

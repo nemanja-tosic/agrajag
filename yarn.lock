@@ -158,6 +158,7 @@ __metadata:
     agrajag: "workspace:*"
     chai: "npm:5.2.1"
     change-case: "npm:5.4.4"
+    hono: "npm:4.12.25"
     mocha: "npm:11.7.1"
     qs: "npm:6.14.0"
     react: "npm:19.2.7"
@@ -165,6 +166,7 @@ __metadata:
     sinon: "npm:21.0.0"
     sinon-chai: "npm:4.0.1"
     tsd: "npm:0.33.0"
+    tsx: "npm:4.22.4"
   peerDependencies:
     "@reduxjs/toolkit": ">=2.0.0"
     agrajag: "*"
