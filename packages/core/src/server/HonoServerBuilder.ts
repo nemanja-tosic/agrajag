@@ -12,6 +12,9 @@ import { HttpError } from './HttpError.js';
 import type { Logger } from '../Builder.js';
 import * as qs from 'qs';
 
+/** A list param as `qs` parses it: one value or comma-joined ones a string, indexed ones a list. */
+type ListParam = string | string[];
+
 export interface HonoServerBuilderOptions {
   logger?: Logger;
   exposeErrorDetail?: boolean;
@@ -194,13 +197,11 @@ export class HonoServerBuilder extends ServerBuilder {
     return {
       ...c.req.param(),
       ...parsed,
-      ...(include !== undefined && { include: this.#listOf(include) }),
+      ...(include !== undefined && {
+        include: this.#listOf(include as ListParam),
+      }),
       ...(fields !== undefined && {
-        fields: Object.fromEntries(
-          Object.entries(fields as Record<string, unknown>).map(
-            ([type, names]) => [type, this.#listOf(names)],
-          ),
-        ),
+        fields: this.#fieldsetsOf(fields as Record<string, ListParam>),
       }),
       filter,
       user: context.user,
@@ -208,8 +209,18 @@ export class HonoServerBuilder extends ServerBuilder {
     };
   }
 
+  /** Each type's fieldset as a list of its field names. */
+  #fieldsetsOf(fields: Record<string, ListParam>): Record<string, string[]> {
+    return Object.fromEntries(
+      Object.entries(fields).map(([type, names]) => [
+        type,
+        this.#listOf(names),
+      ]),
+    );
+  }
+
   /** A list param as a list: one value, or comma-joined ones, split; a list kept. */
-  #listOf(value: unknown): unknown {
+  #listOf(value: ListParam): string[] {
     return typeof value === 'string' ? value.split(',') : value;
   }
 
