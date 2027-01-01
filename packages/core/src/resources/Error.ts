@@ -10,8 +10,12 @@ export interface ErrorObject {
   meta?: Record<string, any>;
 }
 
-/** What in the request an error is about: a JSON pointer into the body, or a query parameter. */
+/**
+ * What in the request an error is about: a JSON pointer into the body, a query parameter or a
+ * header.
+ */
 export interface ErrorSource {
   pointer?: string;
   parameter?: string;
+  header?: string;
 }

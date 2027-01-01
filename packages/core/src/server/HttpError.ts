@@ -5,7 +5,7 @@ export type HttpErrorStatus = 400 | 401 | 403 | 404 | 409 | 422;
 
 /** What an `HttpError` says beyond its message, as `Error`'s own options add its `cause`. */
 export interface HttpErrorOptions extends ErrorOptions {
-  /** What in the request the error is about: a body member (`pointer`) or a query parameter. */
+  /** What in the request the error is about: a body member (`pointer`), a parameter or a header. */
   source?: ErrorSource;
 }
 
