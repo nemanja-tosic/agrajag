@@ -33,14 +33,6 @@ describe('createErrorResponse', () => {
     );
   });
 
-  it('keeps the error it says as its cause', () => {
-    const cause = new Error('refused');
-
-    expect(new UnprocessableEntityError('too long', { cause }).cause).to.equal(
-      cause,
-    );
-  });
-
   it('names what in the request the error is about', () => {
     const response = createErrorResponse(
       new UnprocessableEntityError('too long', {
@@ -56,6 +48,50 @@ describe('createErrorResponse', () => {
         source: { pointer: '/data/attributes/name' },
       },
     ]);
+  });
+
+  it('names the query parameter the error is about', () => {
+    const response = createErrorResponse(
+      new BadRequestError('unknown field', { source: { parameter: 'sort' } }),
+    );
+
+    expect(errorsOf(response.body)[0].source).to.deep.equal({
+      parameter: 'sort',
+    });
+  });
+
+  it('names the header the error is about', () => {
+    const response = createErrorResponse(
+      new UnauthorizedError('expired', { source: { header: 'Authorization' } }),
+    );
+
+    expect(errorsOf(response.body)[0].source).to.deep.equal({
+      header: 'Authorization',
+    });
+  });
+
+  it('says no source when the error names none', () => {
+    const response = createErrorResponse(new ConflictError('already there'));
+
+    expect(errorsOf(response.body)[0]).to.not.have.property('source');
+  });
+
+  it('keeps the options every typed error is given', () => {
+    const cause = new Error('refused');
+    const source = { pointer: '/data/attributes/name' };
+    const errors = [
+      new BadRequestError('', { cause, source }),
+      new UnauthorizedError('', { cause, source }),
+      new ForbiddenError('', { cause, source }),
+      new NotFoundError('', { cause, source }),
+      new ConflictError('', { cause, source }),
+      new UnprocessableEntityError('', { cause, source }),
+      new HttpError(400, 'Bad Request', '', { cause, source }),
+    ];
+
+    expect(errors.map(error => [error.cause, error.source])).to.deep.equal(
+      errors.map(() => [cause, source]),
+    );
   });
 
   it('defaults the detail to the title when no message is given', () => {

@@ -1,9 +1,17 @@
-import { expectAssignable, expectNotAssignable } from 'tsd';
 import {
+  expectAssignable,
+  expectError,
+  expectNotAssignable,
+  expectType,
+} from 'tsd';
+import * as agrajag from 'agrajag';
+import {
+  Builder,
   BuilderOptions,
   ConflictError,
   Endpoints,
   ErrorMapper,
+  HonoBuilder,
   HonoServerBuilderOptions,
   ResourceDefinition,
   UnauthorizedError,
@@ -35,3 +43,26 @@ expectNotAssignable<ErrorMapper>((error: unknown) => new Error(String(error)));
 expectNotAssignable<BuilderOptions>({
   errorMappers: [(error: unknown) => new Error(String(error))],
 });
+
+// A list declared once and shared is readonly.
+const sharedMappers = [callerErrors, domainErrors] as const;
+expectAssignable<BuilderOptions>({ errorMappers: sharedMappers });
+expectAssignable<HonoServerBuilderOptions>({ errorMappers: sharedMappers });
+expectAssignable<Endpoints<ResourceDefinition>>({
+  errorMappers: sharedMappers,
+});
+
+// The responder that answers errors is agrajag's own: hosts configure it through the options.
+expectType<false>(
+  null as unknown as 'ErrorResponder' extends keyof typeof agrajag
+    ? true
+    : false,
+);
+
+// Builder hands HonoBuilder its responder through an internal static, not part of its types.
+export class ResponderProbe extends HonoBuilder {
+  static responderOf(builder: Builder): void {
+    // @ts-expect-error errorResponderOf is stripped from the declarations.
+    Builder.errorResponderOf(builder);
+  }
+}

@@ -7,6 +7,7 @@ import { HonoServerBuilder } from '../../../src/server/HonoServerBuilder.js';
 import { DefinitionCollection } from '../../../src/api/DefinitionCollection.js';
 import {
   ConflictError,
+  ForbiddenError,
   UnauthorizedError,
 } from '../../../src/server/HttpError.js';
 import type { ErrorMapper } from '../../../src/server/ErrorMapper.js';
@@ -55,7 +56,18 @@ describe('errorMappers', () => {
       relationships: { owner: () => owners },
     });
 
-    const buildApp = (error: Error, captured: Error[] = []): Hono => {
+    /** Where the mappers are declared, and what the logger is handed. */
+    interface Mounting {
+      builder?: ErrorMapper[];
+      endpoints?: ErrorMapper[];
+      captured?: Error[];
+      exposeErrorDetail?: boolean;
+    }
+
+    const buildApp = (
+      error: Error,
+      { builder, endpoints, captured = [], exposeErrorDetail }: Mounting = {},
+    ): Hono => {
       const throwsAsCalled = (): never => {
         throw error;
       };
@@ -66,7 +78,8 @@ describe('errorMappers', () => {
       return new HonoBuilder({
         hono: new Hono(),
         logger: { error: e => void captured.push(e) },
-        errorMappers: [callerErrors, domainErrors],
+        errorMappers: builder,
+        exposeErrorDetail,
       })
         .addDefinitions(
           new DefinitionCollection()
@@ -76,24 +89,61 @@ describe('errorMappers', () => {
         .build({
           things: {
             createEndpoints: () => ({
+              errorMappers: endpoints,
               fetch: {
                 self: throwsAsCalled,
                 collection: rejects,
                 related: { owner: throwsAsCalled },
               },
               create: { self: rejects, related: { owner: rejects } },
-              patch: { self: throwsAsCalled },
-              delete: { self: rejects },
+              patch: { self: throwsAsCalled, related: { owner: rejects } },
+              delete: { self: rejects, related: { owner: throwsAsCalled } },
             }),
           },
           owners: { createEndpoints: () => ({}) },
         } as never);
     };
 
+    const routes: [string, (app: Hono) => Response | Promise<Response>][] = [
+      ['a get by id', app => app.request('/things/1')],
+      ['a collection', app => app.request('/things')],
+      ['a create', app => write(app, 'POST', '/things')],
+      ['a patch', app => write(app, 'PATCH', '/things/1')],
+      ['a delete', app => app.request('/things/1', { method: 'DELETE' })],
+      [
+        'a relationship get',
+        app => app.request('/things/1/relationships/owner'),
+      ],
+      [
+        'a relationship post',
+        app => write(app, 'POST', '/things/1/relationships/owner'),
+      ],
+      [
+        'a relationship patch',
+        app => write(app, 'PATCH', '/things/1/relationships/owner'),
+      ],
+      [
+        'a relationship delete',
+        app => write(app, 'DELETE', '/things/1/relationships/owner'),
+      ],
+    ];
+
+    // The endpoints' mappers, as only the route itself asks them: the server builder's catch knows
+    // the builder's alone.
+    routes.forEach(([route, request]) =>
+      it(`says the endpoints' mapped error on ${route}`, async () => {
+        const res = await request(
+          buildApp(new AlreadyExists(), { endpoints: [domainErrors] }),
+        );
+
+        expect(res.status).to.equal(409);
+      }),
+    );
+
     it('says an error a resolver throws as it is called as the mapped status', async () => {
-      const res = await buildApp(new NotSignedIn('sign in first')).request(
-        '/things/1',
-      );
+      const res = await buildApp(new NotSignedIn('sign in first'), {
+        builder: [callerErrors],
+      }).request('/things/1');
 
       expect(res.status).to.equal(401);
       expect(await errorsOf(res)).to.deep.equal([
@@ -102,37 +152,35 @@ describe('errorMappers', () => {
     });
 
     it('says an error a resolver rejects with as the mapped status', async () => {
-      const res = await buildApp(new NotSignedIn('sign in first')).request(
-        '/things',
-      );
+      const res = await buildApp(new NotSignedIn('sign in first'), {
+        builder: [callerErrors],
+      }).request('/things');
 
       expect(res.status).to.equal(401);
     });
 
-    it('asks each mapper in turn, on every verb', async () => {
-      const app = buildApp(new AlreadyExists('already there'));
+    it('passes an error a mapper leaves undefined on to the next', async () => {
+      const res = await buildApp(new AlreadyExists(), {
+        builder: [callerErrors, domainErrors],
+      }).request('/things');
 
-      expect((await write(app, 'POST', '/things')).status).to.equal(409);
-      expect((await write(app, 'PATCH', '/things/1')).status).to.equal(409);
-      expect(
-        (await app.request('/things/1', { method: 'DELETE' })).status,
-      ).to.equal(409);
+      expect(res.status).to.equal(409);
     });
 
-    it('maps on the relationship routes', async () => {
-      const app = buildApp(new NotSignedIn());
+    it('answers with the first mapper that says an HttpError', async () => {
+      const res = await buildApp(new Error('refused'), {
+        builder: [() => new ConflictError(), () => new UnauthorizedError()],
+      }).request('/things');
 
-      expect(
-        (await app.request('/things/1/relationships/owner')).status,
-      ).to.equal(401);
-      expect(
-        (await write(app, 'POST', '/things/1/relationships/owner')).status,
-      ).to.equal(401);
+      expect(res.status).to.equal(409);
     });
 
     it('does not log a mapped error', async () => {
       const captured: Error[] = [];
-      await buildApp(new NotSignedIn(), captured).request('/things');
+      await buildApp(new NotSignedIn(), {
+        builder: [callerErrors],
+        captured,
+      }).request('/things');
 
       expect(captured).to.have.length(0);
     });
@@ -140,10 +188,55 @@ describe('errorMappers', () => {
     it('leaves an error no mapper says as it came: a logged 500', async () => {
       const captured: Error[] = [];
       const cause = new Error('column does not exist');
-      const res = await buildApp(cause, captured).request('/things');
+      const res = await buildApp(cause, {
+        builder: [callerErrors],
+        captured,
+      }).request('/things');
 
       expect(res.status).to.equal(500);
       expect(captured).to.deep.equal([cause]);
+    });
+
+    it('leaves an HttpError no mapper says as it came: its own status, unlogged', async () => {
+      const captured: Error[] = [];
+      const res = await buildApp(new ForbiddenError('not yours'), {
+        builder: [callerErrors],
+        captured,
+      }).request('/things');
+
+      expect(res.status).to.equal(403);
+      expect(captured).to.have.length(0);
+    });
+
+    it('hides the detail of an error no mapper says', async () => {
+      const res = await buildApp(new Error('column does not exist'), {
+        builder: [callerErrors],
+      }).request('/things');
+
+      expect((await errorsOf(res))[0].detail).to.equal(
+        'An unexpected error occurred',
+      );
+    });
+
+    it('names the detail of an error no mapper says when exposeErrorDetail is on', async () => {
+      const res = await buildApp(new Error('column does not exist'), {
+        builder: [callerErrors],
+        exposeErrorDetail: true,
+      }).request('/things');
+
+      expect((await errorsOf(res))[0].detail).to.equal(
+        'Error: column does not exist',
+      );
+    });
+
+    it('says a mapped error as mapped when exposeErrorDetail is on', async () => {
+      const res = await buildApp(new NotSignedIn('sign in first'), {
+        builder: [callerErrors],
+        exposeErrorDetail: true,
+      }).request('/things');
+
+      expect(res.status).to.equal(401);
+      expect((await errorsOf(res))[0].detail).to.equal('sign in first');
     });
   });
 
@@ -195,59 +288,103 @@ describe('errorMappers', () => {
   });
 
   describe('declared on the endpoints', () => {
-    const things = createSchema('things', z.object({ name: z.string() }));
+    const owners = createSchema('owners', z.object({ name: z.string() }));
+    const things = createSchema('things', z.object({ name: z.string() }), {
+      relationships: { owner: () => owners },
+    });
 
     /** A service's endpoints that say their own caller errors, whatever builder mounts them. */
     class RefusingEndpointFactory extends BaseEndpointFactory<typeof things> {
       protected readonly errorMappers = [callerErrors];
-      readonly #error: Error;
+      readonly #resolver: Partial<Resolver<typeof things>>;
 
-      constructor(error: Error) {
+      constructor(resolver: Partial<Resolver<typeof things>>) {
         super();
 
-        this.#error = error;
+        this.#resolver = resolver;
       }
 
       protected createExternal(): Resolver<typeof things> {
-        const error = this.#error;
-
         return {
-          byId: async () => {
-            throw error;
-          },
+          ...this.#resolver,
           [Symbol.asyncDispose]: async () => undefined,
         } as unknown as Resolver<typeof things>;
       }
     }
 
-    const mount = (error: Error, errorMappers?: ErrorMapper[]): Hono =>
+    /** The included resource's endpoints, which say the same error otherwise. */
+    class OwnerEndpointFactory extends BaseEndpointFactory<typeof owners> {
+      protected readonly errorMappers = [
+        (error: unknown) =>
+          error instanceof NotSignedIn ? new ConflictError() : undefined,
+      ];
+
+      protected createExternal(): Resolver<typeof owners> {
+        return {
+          [Symbol.asyncDispose]: async () => undefined,
+        } as unknown as Resolver<typeof owners>;
+      }
+    }
+
+    const refusingById = (error: Error): RefusingEndpointFactory =>
+      new RefusingEndpointFactory({
+        byId: async () => {
+          throw error;
+        },
+      });
+
+    const mount = (
+      factory: RefusingEndpointFactory,
+      errorMappers?: ErrorMapper[],
+    ): Hono =>
       new HonoBuilder({
         hono: new Hono(),
         logger: { error: () => undefined },
         errorMappers,
       })
-        .addDefinitions(new DefinitionCollection().addDefinition(things))
-        .build({ things: new RefusingEndpointFactory(error) });
+        .addDefinitions(
+          new DefinitionCollection()
+            .addDefinition(things)
+            .addDefinition(owners),
+        )
+        .build({ things: factory, owners: new OwnerEndpointFactory() });
 
     it('says them on a builder that maps nothing', async () => {
-      const res = await mount(new NotSignedIn()).request('/things/1');
+      const res = await mount(refusingById(new NotSignedIn())).request(
+        '/things/1',
+      );
 
       expect(res.status).to.equal(401);
     });
 
     it('asks the builder after the endpoints', async () => {
-      const app = mount(new AlreadyExists(), [domainErrors]);
+      const app = mount(refusingById(new AlreadyExists()), [domainErrors]);
 
       expect((await app.request('/things/1')).status).to.equal(409);
     });
 
     it('asks the endpoints before the builder', async () => {
-      const app = mount(new NotSignedIn(), [
+      const app = mount(refusingById(new NotSignedIn()), [
         error =>
           error instanceof NotSignedIn ? new ConflictError() : undefined,
       ]);
 
       expect((await app.request('/things/1')).status).to.equal(401);
+    });
+
+    it("answers an included row's error with the primary route's mappers", async () => {
+      const app = mount(
+        new RefusingEndpointFactory({
+          byId: async () => ({ id: '1', name: 'a', ownerId: 'o1' }) as never,
+          byIds: async () => {
+            throw new NotSignedIn();
+          },
+        }),
+      );
+
+      const res = await app.request('/things/1?include=owner');
+
+      expect(res.status).to.equal(401);
     });
   });
 });
