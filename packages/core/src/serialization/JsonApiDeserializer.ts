@@ -1,4 +1,4 @@
-import { ResourceDefinition } from 'agrajag';
+import { ResourceDefinition } from '../resources/ResourceDefinition.js';
 import { Deserializer } from './Deserializer.js';
 import {
   Resource,

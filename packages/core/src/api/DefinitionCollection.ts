@@ -1,4 +1,4 @@
-import { ResourceDefinition } from 'agrajag';
+import { ResourceDefinition } from '../resources/ResourceDefinition.js';
 
 import { Definitions } from './Definitions.js';
 

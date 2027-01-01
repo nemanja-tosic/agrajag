@@ -1,4 +1,5 @@
-import { Builder, BuilderOptions, DefinitionCollection, Logger } from 'agrajag';
+import { Builder, BuilderOptions, Logger } from '../Builder.js';
+import { DefinitionCollection } from '../api/DefinitionCollection.js';
 import { HonoServerBuilder } from './HonoServerBuilder.js';
 import { Hono } from 'hono';
 import { Definitions } from '../api/Definitions.js';
