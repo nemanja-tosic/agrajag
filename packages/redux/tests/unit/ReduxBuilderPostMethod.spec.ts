@@ -5,6 +5,7 @@ import { getApi } from '../support/getApi.js';
 import { createResponse } from '../support/createResponse.js';
 import { createDenormalized } from '../support/createDenormalized.js';
 import { createAcceptedResponse } from '../support/createAcceptedResponse.js';
+import { createEmptyResponse } from '../support/createEmptyResponse.js';
 
 describe('ReduxBuilder POST method', () => {
   it('should add a POST endpoint for /type', async () => {
@@ -86,6 +87,26 @@ describe('ReduxBuilder POST method', () => {
         match({ url: 'http://localhost:3000/comments?', method: 'POST' }),
       )
       .resolves(createAcceptedResponse());
+
+    const result = await store
+      .dispatch(
+        api.endpoints.postComments.initiate({
+          body: { data: { type: 'comments', attributes: { text: 'Test' } } },
+        }),
+      )
+      .unwrap();
+
+    expect(result).to.equal(undefined);
+  });
+
+  it('should answer a POST answered with no content as undefined', async () => {
+    const { api, store, stubFetchFn } = getApi();
+
+    stubFetchFn
+      .withArgs(
+        match({ url: 'http://localhost:3000/comments?', method: 'POST' }),
+      )
+      .resolves(createEmptyResponse());
 
     const result = await store
       .dispatch(
