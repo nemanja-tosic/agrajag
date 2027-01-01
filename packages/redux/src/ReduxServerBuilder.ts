@@ -56,7 +56,7 @@ export class ReduxServerBuilder<
         [this.#mapParts('get', path)]: builder.query<
           Denormalized<TDefinition>[] | Denormalized<TDefinition> | undefined,
           QueryParams<TDefinition> & { id?: string },
-          Document<TDefinition>
+          Document<TDefinition> | null
         >({
           query: ({ id, ...params }) => ({
             url: this.#getPath(path, id),
@@ -189,31 +189,32 @@ export class ReduxServerBuilder<
 
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: SingleResourceDocument<TDefinition> | null,
+    response: SingleResourceDocument<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<Denormalized<TDefinition> | undefined>;
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: MultipleResourceDocument<TDefinition> | null,
+    response: MultipleResourceDocument<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<Denormalized<TDefinition>[] | undefined>;
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: Document<TDefinition> | null,
+    response: Document<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<
     Denormalized<TDefinition> | Denormalized<TDefinition>[] | undefined
   >;
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: Document<TDefinition> | null,
+    response: Document<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<
     Denormalized<TDefinition> | Denormalized<TDefinition>[] | undefined
   > {
-    // A response with no body (a 202 or 204) is null (fetchBaseQuery's empty body): the mutation
-    // answers undefined, as its type says, so what reads the answer (the tags) takes it as none.
-    if (response === null) {
+    // A response with no body (a 202 or 204) is null (fetchBaseQuery's empty body), and undefined
+    // is taken alike: the endpoint answers undefined, as its type says, so what reads the answer
+    // (the tags) takes it as none.
+    if (response === null || response === undefined) {
       return undefined;
     }
 
