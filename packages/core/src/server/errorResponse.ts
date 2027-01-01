@@ -24,6 +24,7 @@ export const createErrorResponse = (
             status: String(error.status),
             title: error.title,
             detail: error.message,
+            ...(error.source && { source: error.source }),
           },
         ],
       },

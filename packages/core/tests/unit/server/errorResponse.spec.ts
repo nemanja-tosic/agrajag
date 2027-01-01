@@ -2,10 +2,12 @@ import { expect } from 'chai';
 import { createErrorResponse } from '../../../src/server/errorResponse.js';
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   HttpError,
   NotFoundError,
   UnauthorizedError,
+  UnprocessableEntityError,
 } from '../../../src/server/HttpError.js';
 import type { ErrorObject } from '../../../src/resources/Error.js';
 
@@ -25,6 +27,35 @@ describe('createErrorResponse', () => {
     expect(createErrorResponse(new BadRequestError()).status).to.equal(400);
     expect(createErrorResponse(new UnauthorizedError()).status).to.equal(401);
     expect(createErrorResponse(new NotFoundError()).status).to.equal(404);
+    expect(createErrorResponse(new ConflictError()).status).to.equal(409);
+    expect(createErrorResponse(new UnprocessableEntityError()).status).to.equal(
+      422,
+    );
+  });
+
+  it('keeps the error it says as its cause', () => {
+    const cause = new Error('refused');
+
+    expect(new UnprocessableEntityError('too long', { cause }).cause).to.equal(
+      cause,
+    );
+  });
+
+  it('names what in the request the error is about', () => {
+    const response = createErrorResponse(
+      new UnprocessableEntityError('too long', {
+        source: { pointer: '/data/attributes/name' },
+      }),
+    );
+
+    expect(errorsOf(response.body)).to.deep.equal([
+      {
+        status: '422',
+        title: 'Unprocessable Entity',
+        detail: 'too long',
+        source: { pointer: '/data/attributes/name' },
+      },
+    ]);
   });
 
   it('defaults the detail to the title when no message is given', () => {
