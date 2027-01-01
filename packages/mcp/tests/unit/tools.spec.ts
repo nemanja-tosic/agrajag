@@ -1,5 +1,11 @@
 import { expect } from 'chai';
-import { z, createSchema, ResourceCapabilities, DefinitionCollection } from 'agrajag';
+import {
+  z,
+  createSchema,
+  ResourceCapabilities,
+  DefinitionCollection,
+  ConflictError,
+} from 'agrajag';
 import {
   McpBuilder,
   httpExecutor,
@@ -252,5 +258,38 @@ describe('McpBuilder', () => {
     });
     const out = await toolNamed(tools, 'blog_tags_get').handler({ id: 't9' });
     expect(JSON.parse(out)).to.deep.equal({ id: 't9', label: 'in-proc' });
+  });
+
+  it('in-process executor answers an endpoint error with the status mapError says', async () => {
+    class AlreadyExists extends Error {}
+    const tags = createSchema('tags', z.object({ label: z.string() }));
+    const collection = new DefinitionCollection();
+    collection.addDefinition(tags);
+    const tools = new McpBuilder({
+      mapError: error =>
+        error instanceof AlreadyExists ? new ConflictError(error.message) : undefined,
+    })
+      .addDefinitions(collection)
+      .build({
+        namePrefix: 'blog',
+        executor: inProcessExecutor(),
+        endpoints: () =>
+          ({
+            fetch: {
+              self: async () => {
+                throw new AlreadyExists('already there');
+              },
+            },
+          }) as never,
+      });
+
+    let refusal: unknown;
+    try {
+      await toolNamed(tools, 'blog_tags_get').handler({ id: 't9' });
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(String(refusal)).to.contain('agrajag endpoint returned 409');
   });
 });

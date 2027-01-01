@@ -7,12 +7,15 @@ import {
 import { ResolverQueryParams, User } from './application/Resolver.js';
 import { ZodSchemaFactory } from './schema/ZodSchemaFactory.js';
 import { SchemaFactory } from './schema/SchemaFactory.js';
-import { Response, ServerBuilder } from './server/ServerBuilder.js';
-import { createErrorResponse } from './server/errorResponse.js';
+import { ServerBuilder } from './server/ServerBuilder.js';
+import {
+  ErrorHandlingOptions,
+  ErrorResponder,
+} from './server/errorResponse.js';
 import { Definitions } from './api/Definitions.js';
 import { DefinitionCollection } from './api/DefinitionCollection.js';
 import { Endpoints } from './endpoints/Endpoints.js';
-import { BadRequestError, HttpError } from './server/HttpError.js';
+import { BadRequestError } from './server/HttpError.js';
 import { ZodError } from 'zod';
 
 export interface Logger {
@@ -32,10 +35,9 @@ export type ResolverInvoke = <T>(
   params: ResolverQueryParams<ResourceDefinition, User>,
 ) => Promise<T>;
 
-export interface BuilderOptions {
+export interface BuilderOptions extends ErrorHandlingOptions {
   serializer?: Serializer;
   schemaFactory?: SchemaFactory;
-  logger?: Logger;
   invoke?: ResolverInvoke;
   /**
    * Whether the 400 for a request body that fails schema validation names the
@@ -44,12 +46,6 @@ export interface BuilderOptions {
    * hidden the issues go to the logger instead so they are never silent.
    */
   exposeValidationIssues?: boolean;
-  /**
-   * Whether the generic 500 for an unexpected error names the underlying
-   * error in the response instead of "An unexpected error occurred". Off by
-   * default — see ErrorResponseOptions.
-   */
-  exposeErrorDetail?: boolean;
 }
 
 export type DeferredRelationships = unknown;
@@ -74,7 +70,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
   readonly #logger: Logger = console;
   readonly #invoke: ResolverInvoke = run => run();
   readonly #exposeValidationIssues: boolean = false;
-  readonly #exposeErrorDetail: boolean = false;
+  readonly #errorResponder: ErrorResponder;
 
   constructor(options?: BuilderOptions) {
     if (options?.serializer) {
@@ -89,12 +85,11 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     if (options?.exposeValidationIssues !== undefined) {
       this.#exposeValidationIssues = options.exposeValidationIssues;
     }
-    if (options?.exposeErrorDetail !== undefined) {
-      this.#exposeErrorDetail = options.exposeErrorDetail;
-    }
     if (options?.invoke) {
       this.#invoke = options.invoke;
     }
+
+    this.#errorResponder = new ErrorResponder(options);
   }
 
   addEndpointBuilder(endpointBuilder: ServerBuilder): this {
@@ -140,8 +135,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         { kind: 'collection' },
@@ -174,8 +168,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         { kind: 'entity' },
@@ -223,8 +216,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         { kind: 'create' },
@@ -271,8 +263,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         { kind: 'update' },
@@ -308,8 +299,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         { kind: 'delete' },
@@ -344,8 +334,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         {
@@ -393,8 +382,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         {
@@ -442,8 +430,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         {
@@ -487,8 +474,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
+            await respond(await this.#errorResponder.respondTo(error));
           }
         },
         {
@@ -520,16 +506,5 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
       }
       throw error;
     }
-  }
-
-  async #logError(error: Error): Promise<void> {
-    if (error instanceof HttpError) return;
-    this.#logger.error(error);
-  }
-
-  #createUnhandledErrorResponse(error: Error): Response {
-    return createErrorResponse(error, {
-      exposeErrorDetail: this.#exposeErrorDetail,
-    });
   }
 }

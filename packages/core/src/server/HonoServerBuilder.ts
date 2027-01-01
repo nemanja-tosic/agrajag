@@ -7,30 +7,24 @@ import {
   MutationHandler,
   Response,
 } from './ServerBuilder.js';
-import { createErrorResponse } from './errorResponse.js';
-import { HttpError } from './HttpError.js';
-import type { Logger } from '../Builder.js';
+import { ErrorHandlingOptions, ErrorResponder } from './errorResponse.js';
 import * as qs from 'qs';
 
 /** A list param as `qs` parses it: one value or comma-joined ones a string, indexed ones a list. */
 type ListParam = string | string[];
 
-export interface HonoServerBuilderOptions {
-  logger?: Logger;
-  exposeErrorDetail?: boolean;
-}
+/** How the routes it builds answer what they catch. */
+export type HonoServerBuilderOptions = ErrorHandlingOptions;
 
 export class HonoServerBuilder extends ServerBuilder {
   #hono = new Hono();
-  readonly #logger: Logger;
-  readonly #exposeErrorDetail: boolean;
+  readonly #errorResponder: ErrorResponder;
 
   constructor(hono: Hono, options: HonoServerBuilderOptions = {}) {
     super();
 
     this.#hono = hono;
-    this.#logger = options.logger ?? console;
-    this.#exposeErrorDetail = options.exposeErrorDetail ?? false;
+    this.#errorResponder = new ErrorResponder(options);
   }
 
   addGet<
@@ -131,15 +125,7 @@ export class HonoServerBuilder extends ServerBuilder {
 
       return this.#respond(c, response);
     } catch (error) {
-      if (!(error instanceof HttpError)) {
-        await this.#logger.error(error as Error);
-      }
-      return this.#respond(
-        c,
-        createErrorResponse(error as Error, {
-          exposeErrorDetail: this.#exposeErrorDetail,
-        }),
-      );
+      return this.#respond(c, await this.#errorResponder.respondTo(error));
     }
   }
 
