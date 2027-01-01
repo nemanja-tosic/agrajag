@@ -19,6 +19,26 @@ describe('endpoint serialization with lazy relationship getters', () => {
     const document = await endpoints.fetch!.collection!({} as never);
     expect(document?.data).to.have.length(1);
   });
+
+  // A served row defines its getters non-configurable (Object.defineProperty's default); one that
+  // comes back empty is resolved by agrajag, which used to redefine it and throw "Cannot redefine
+  // property: author".
+  it('serves an included relationship whose getter is non-configurable and empty', async () => {
+    const book = Object.defineProperty(
+      { id: 'book1', title: 'Lorem Ipsum' },
+      'author',
+      { get: () => undefined, enumerable: true },
+    ) as Stored<typeof bookSchema>;
+
+    const document = await new BookEndpointFactory(book).createEndpoints(
+      bookSchema,
+      new JsonApiSerializer(),
+    ).fetch!.self!({ id: 'book1', include: ['author'] } as never);
+
+    expect(document?.data).to.deep.include({
+      relationships: { author: { data: null } },
+    });
+  });
 });
 
 function createBook(): Stored<typeof bookSchema> {

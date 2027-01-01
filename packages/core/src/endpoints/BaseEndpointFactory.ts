@@ -343,20 +343,20 @@ export abstract class BaseEndpointFactory<
       ),
     );
 
-    const copy = Object.defineProperties(
+    // The entity's own descriptors, so its unrequested getters stay unwalked; each resolved key
+    // replaces its descriptor rather than redefining it, which a non-configurable getter refuses.
+    return Object.defineProperties(
       {},
-      Object.getOwnPropertyDescriptors(entity),
-    ) as Record<string, unknown>;
-    for (const [key, value] of Object.entries(resolved)) {
-      Object.defineProperty(copy, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-
-    return copy as Denormalized<TDefinition>;
+      {
+        ...Object.getOwnPropertyDescriptors(entity),
+        ...Object.fromEntries(
+          Object.entries(resolved).map(([key, value]) => [
+            key,
+            { value, enumerable: true, configurable: true, writable: true },
+          ]),
+        ),
+      },
+    ) as Denormalized<TDefinition>;
   }
 
   // A record built at runtime cannot satisfy Denormalized of a type parameter.
