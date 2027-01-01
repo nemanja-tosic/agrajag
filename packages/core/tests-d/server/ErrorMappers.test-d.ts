@@ -1,18 +1,18 @@
-import {
-  expectAssignable,
-  expectError,
-  expectNotAssignable,
-  expectType,
-} from 'tsd';
+import { expectAssignable, expectNotAssignable, expectType } from 'tsd';
 import * as agrajag from 'agrajag';
 import {
   Builder,
   BuilderOptions,
   ConflictError,
   Endpoints,
+  ErrorHandlingOptions,
   ErrorMapper,
+  ErrorObject,
+  ErrorSource,
   HonoBuilder,
   HonoServerBuilderOptions,
+  HttpErrorOptions,
+  HttpErrorStatus,
   ResourceDefinition,
   UnauthorizedError,
 } from 'agrajag';
@@ -40,9 +40,6 @@ expectNotAssignable<BuilderOptions>({ errorMappers: callerErrors });
 
 // A mapper says an HttpError, or nothing: any other error is not an answer.
 expectNotAssignable<ErrorMapper>((error: unknown) => new Error(String(error)));
-expectNotAssignable<BuilderOptions>({
-  errorMappers: [(error: unknown) => new Error(String(error))],
-});
 
 // A list declared once and shared is readonly.
 const sharedMappers = [callerErrors, domainErrors] as const;
@@ -50,6 +47,23 @@ expectAssignable<BuilderOptions>({ errorMappers: sharedMappers });
 expectAssignable<HonoServerBuilderOptions>({ errorMappers: sharedMappers });
 expectAssignable<Endpoints<ResourceDefinition>>({
   errorMappers: sharedMappers,
+});
+
+// What a host names to configure them, and what an error says, are exported.
+expectAssignable<ErrorHandlingOptions>({
+  logger: console,
+  errorMappers: [callerErrors],
+  exposeErrorDetail: true,
+});
+expectAssignable<HttpErrorStatus>(422);
+expectAssignable<HttpErrorOptions>({
+  cause: new Error('refused'),
+  source: { header: 'Authorization' },
+});
+expectAssignable<ErrorSource>({ parameter: 'sort' });
+expectAssignable<ErrorObject['errors'][number]>({
+  status: '409',
+  source: { pointer: '/data/attributes/name' },
 });
 
 // The responder that answers errors is agrajag's own: hosts configure it through the options.

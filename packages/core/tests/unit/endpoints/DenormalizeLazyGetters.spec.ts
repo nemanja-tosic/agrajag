@@ -30,10 +30,15 @@ describe('endpoint serialization with lazy relationship getters', () => {
       { get: () => undefined, enumerable: true },
     ) as Stored<typeof bookSchema>;
 
-    const document = await new BookEndpointFactory(book).createEndpoints(
+    const endpoints = new BookEndpointFactory(book).createEndpoints(
       bookSchema,
       new JsonApiSerializer(),
-    ).fetch!.self!({ id: 'book1', include: ['author'] } as never);
+    );
+
+    const document = await endpoints.fetch?.self?.({
+      id: 'book1',
+      include: ['author'],
+    } as never);
 
     expect(document?.data).to.deep.include({
       relationships: { author: { data: null } },

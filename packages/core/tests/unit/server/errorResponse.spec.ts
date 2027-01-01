@@ -9,7 +9,7 @@ import {
   UnauthorizedError,
   UnprocessableEntityError,
 } from '../../../src/server/HttpError.js';
-import type { ErrorObject } from '../../../src/resources/Error.js';
+import type { ErrorObject, ErrorSource } from '../../../src/resources/Error.js';
 
 describe('createErrorResponse', () => {
   const errorsOf = (body: unknown) => (body as ErrorObject).errors;
@@ -26,6 +26,7 @@ describe('createErrorResponse', () => {
   it('maps each typed error to its status', () => {
     expect(createErrorResponse(new BadRequestError()).status).to.equal(400);
     expect(createErrorResponse(new UnauthorizedError()).status).to.equal(401);
+    expect(createErrorResponse(new ForbiddenError()).status).to.equal(403);
     expect(createErrorResponse(new NotFoundError()).status).to.equal(404);
     expect(createErrorResponse(new ConflictError()).status).to.equal(409);
     expect(createErrorResponse(new UnprocessableEntityError()).status).to.equal(
@@ -33,65 +34,33 @@ describe('createErrorResponse', () => {
     );
   });
 
-  it('names what in the request the error is about', () => {
-    const response = createErrorResponse(
-      new UnprocessableEntityError('too long', {
-        source: { pointer: '/data/attributes/name' },
-      }),
-    );
+  const sources: ErrorSource[] = [
+    { pointer: '/data/attributes/name' },
+    { parameter: 'sort' },
+    { header: 'Authorization' },
+  ];
 
-    expect(errorsOf(response.body)).to.deep.equal([
-      {
-        status: '422',
-        title: 'Unprocessable Entity',
-        detail: 'too long',
-        source: { pointer: '/data/attributes/name' },
-      },
-    ]);
-  });
+  sources.forEach(source =>
+    it(`names the ${Object.keys(source)[0]} the error is about`, () => {
+      const response = createErrorResponse(
+        new UnprocessableEntityError('refused', { source }),
+      );
 
-  it('names the query parameter the error is about', () => {
-    const response = createErrorResponse(
-      new BadRequestError('unknown field', { source: { parameter: 'sort' } }),
-    );
-
-    expect(errorsOf(response.body)[0].source).to.deep.equal({
-      parameter: 'sort',
-    });
-  });
-
-  it('names the header the error is about', () => {
-    const response = createErrorResponse(
-      new UnauthorizedError('expired', { source: { header: 'Authorization' } }),
-    );
-
-    expect(errorsOf(response.body)[0].source).to.deep.equal({
-      header: 'Authorization',
-    });
-  });
+      expect(errorsOf(response.body)).to.deep.equal([
+        {
+          status: '422',
+          title: 'Unprocessable Entity',
+          detail: 'refused',
+          source,
+        },
+      ]);
+    }),
+  );
 
   it('says no source when the error names none', () => {
     const response = createErrorResponse(new ConflictError('already there'));
 
     expect(errorsOf(response.body)[0]).to.not.have.property('source');
-  });
-
-  it('keeps the options every typed error is given', () => {
-    const cause = new Error('refused');
-    const source = { pointer: '/data/attributes/name' };
-    const errors = [
-      new BadRequestError('', { cause, source }),
-      new UnauthorizedError('', { cause, source }),
-      new ForbiddenError('', { cause, source }),
-      new NotFoundError('', { cause, source }),
-      new ConflictError('', { cause, source }),
-      new UnprocessableEntityError('', { cause, source }),
-      new HttpError(400, 'Bad Request', '', { cause, source }),
-    ];
-
-    expect(errors.map(error => [error.cause, error.source])).to.deep.equal(
-      errors.map(() => [cause, source]),
-    );
   });
 
   it('defaults the detail to the title when no message is given', () => {
@@ -120,5 +89,25 @@ describe('createErrorResponse', () => {
         title: 'Internal Server Error',
       },
     ]);
+  });
+});
+
+describe('HttpError', () => {
+  it('keeps the options every typed error is given', () => {
+    const cause = new Error('refused');
+    const source = { pointer: '/data/attributes/name' };
+    const errors = [
+      new BadRequestError('', { cause, source }),
+      new UnauthorizedError('', { cause, source }),
+      new ForbiddenError('', { cause, source }),
+      new NotFoundError('', { cause, source }),
+      new ConflictError('', { cause, source }),
+      new UnprocessableEntityError('', { cause, source }),
+      new HttpError(400, 'Bad Request', '', { cause, source }),
+    ];
+
+    expect(errors.map(error => [error.cause, error.source])).to.deep.equal(
+      errors.map(() => [cause, source]),
+    );
   });
 });

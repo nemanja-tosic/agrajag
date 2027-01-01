@@ -5,6 +5,7 @@ import { createSchema } from '../../../src/schema/createSchema.js';
 import { HonoBuilder } from '../../../src/server/HonoBuilder.js';
 import { DefinitionCollection } from '../../../src/api/DefinitionCollection.js';
 import type { BuilderOptions } from '../../../src/Builder.js';
+import { errorsOf } from '../../support/errorsOf.js';
 
 // A request body that fails the resource's zod schema used to surface as an
 // opaque 500 ("An unexpected error occurred") because the raw ZodError fell
@@ -31,9 +32,6 @@ describe('request body validation', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
-
-  const errorsOf = async (res: Response) =>
-    ((await res.json()) as { errors: { detail: string }[] }).errors;
 
   it('responds 400, not an opaque 500, and logs the issues it hides', async () => {
     const captured: Error[] = [];
