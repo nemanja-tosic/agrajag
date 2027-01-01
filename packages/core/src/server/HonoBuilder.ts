@@ -36,7 +36,7 @@ export class HonoBuilder<
   build(factories: Factories<TDefinitions>) {
     const honoServerBuilder = new HonoServerBuilder(
       this.#hono,
-      this.errorResponder,
+      Builder.errorResponderOf(this),
     );
     const openApiDecorator = new OpenApiEndpointBuilderDecorator(
       honoServerBuilder,

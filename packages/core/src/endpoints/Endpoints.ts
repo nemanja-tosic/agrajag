@@ -13,8 +13,10 @@ export type Endpoints<TDefinition extends ResourceDefinition> = {
   patch?: MutateEndpoint<TDefinition>;
   delete?: DeleteEndpoint<TDefinition>;
   /**
-   * What these endpoints' resolvers throw, said as `HttpError`s — asked before the builder's
-   * `errorMappers`, so the errors a service names are said wherever its endpoints are mounted.
+   * The one member that is not an endpoint: what these endpoints' resolvers throw, said as
+   * `HttpError`s — asked before the builder's `errorMappers`, so a service's errors are said
+   * wherever its endpoints are mounted. An included row is answered by the primary route, so with
+   * its mappers (then the builder's), not those of the included resource's factory.
    */
   errorMappers?: readonly ErrorMapper[];
 };

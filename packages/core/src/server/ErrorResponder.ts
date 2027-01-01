@@ -1,4 +1,4 @@
-import { Response } from './ServerBuilder.js';
+import { RespondFunction, Response } from './ServerBuilder.js';
 import { HttpError } from './HttpError.js';
 import { createErrorResponse, ErrorHandlingOptions } from './errorResponse.js';
 import type { ErrorMapper } from './ErrorMapper.js';
@@ -50,6 +50,18 @@ export class ErrorResponder {
     return createErrorResponse(error as Error, {
       exposeErrorDetail: this.#exposeErrorDetail,
     });
+  }
+
+  /** Runs a route's work, answering what it throws as `respondTo` says. */
+  async answering(
+    respond: RespondFunction,
+    run: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      await run();
+    } catch (error) {
+      await respond(await this.respondTo(error));
+    }
   }
 
   /** Logs an error the response hides. */

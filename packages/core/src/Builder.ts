@@ -71,12 +71,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
   readonly #schemaFactory: SchemaFactory;
   readonly #invoke: ResolverInvoke;
   readonly #exposeValidationIssues: boolean;
-  /**
-   * How its routes answer what they catch; HonoBuilder hands it to its server builder.
-   *
-   * @internal
-   */
-  protected readonly errorResponder: ErrorResponder;
+  readonly #errorResponder: ErrorResponder;
 
   constructor({
     serializer = new JsonApiSerializer(),
@@ -89,7 +84,17 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     this.#schemaFactory = schemaFactory;
     this.#invoke = invoke;
     this.#exposeValidationIssues = exposeValidationIssues;
-    this.errorResponder = new ErrorResponder(errorHandling);
+    this.#errorResponder = new ErrorResponder(errorHandling);
+  }
+
+  /**
+   * How a builder's routes answer what they catch, for HonoBuilder to hand its server builder. A
+   * static on Builder, so the field stays private and no subclass shadows it.
+   *
+   * @internal
+   */
+  protected static errorResponderOf(builder: Builder): ErrorResponder {
+    return builder.#errorResponder;
   }
 
   addEndpointBuilder(endpointBuilder: ServerBuilder): this {
@@ -107,7 +112,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     }
 
     const type = definition.type;
-    const errorResponder = this.errorResponder.askingFirst(
+    const errorResponder = this.#errorResponder.askingFirst(
       endpoints.errorMappers ?? [],
     );
 
@@ -129,7 +134,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('fetch.collection endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const body = await this.#invoke(() => endpoint(params), params);
 
             await respond({
@@ -137,9 +142,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: body ? 200 : 400,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         { kind: 'collection' },
       );
@@ -162,7 +165,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('fetch.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const body = await this.#invoke(() => endpoint(params), params);
 
             await respond({
@@ -170,9 +173,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: body ? 200 : 404,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         { kind: 'entity' },
       );
@@ -200,7 +201,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('create.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               () =>
                 endpoint(
@@ -218,9 +219,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 201,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         { kind: 'create' },
       );
@@ -247,7 +246,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('create.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               () =>
                 endpoint(
@@ -265,9 +264,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         { kind: 'update' },
       );
@@ -290,7 +287,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('delete.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(() => endpoint(params), params);
             if (!data) {
               return await respond({ status: 202 });
@@ -301,9 +298,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         { kind: 'delete' },
       );
@@ -325,7 +320,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
         () => this.#schemaFactory.createEndpointSchema(definition),
         `/${type}/:id/relationships/${key}`,
         async (params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               async () => endpoints.fetch?.related?.[key](params as any),
               params,
@@ -336,9 +331,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -367,7 +360,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
           }),
         `/${type}/:id/relationships/${key}`,
         async (body, params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             //fixme: data is not denormalized
             const data = (await this.#invoke(
               async () =>
@@ -384,9 +377,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -415,7 +406,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
           }),
         `/${type}/:id/relationships/${key}`,
         async (body, params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             //fixme: data is not denormalized
             const data = (await this.#invoke(
               async () =>
@@ -432,9 +423,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -464,7 +453,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
           }),
         `/${type}/:id/relationships/${key}`,
         async (body, params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               async () =>
                 endpoints.delete?.related?.[key](body as any, params as any),
@@ -476,9 +465,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await respond(await errorResponder.respondTo(error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -498,7 +485,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     } catch (error) {
       if (error instanceof ZodError) {
         if (!this.#exposeValidationIssues) {
-          void this.errorResponder.log(error);
+          void this.#errorResponder.log(error);
           throw new BadRequestError('Invalid request body');
         }
         throw new BadRequestError(
