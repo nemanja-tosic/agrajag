@@ -4,6 +4,7 @@ import { comments, user } from '../support/schema.js';
 import { getApi } from '../support/getApi.js';
 import { createResponse } from '../support/createResponse.js';
 import { createDenormalized } from '../support/createDenormalized.js';
+import { createAcceptedResponse } from '../support/createAcceptedResponse.js';
 
 describe('ReduxBuilder POST method', () => {
   it('should add a POST endpoint for /type', async () => {
@@ -73,5 +74,27 @@ describe('ReduxBuilder POST method', () => {
       .unwrap();
 
     expect(result).to.eql({ id: 'comments/1', text: 'Test', user: null });
+  });
+
+  // A write the server accepts without answering the row (202, no body) used to reach the tags as
+  // null, and reading a relationship off it threw, so unwrap() rejected a write that had landed.
+  it('should answer a POST accepted without a body as undefined', async () => {
+    const { api, store, stubFetchFn } = getApi();
+
+    stubFetchFn
+      .withArgs(
+        match({ url: 'http://localhost:3000/comments?', method: 'POST' }),
+      )
+      .resolves(createAcceptedResponse());
+
+    const result = await store
+      .dispatch(
+        api.endpoints.postComments.initiate({
+          body: { data: { type: 'comments', attributes: { text: 'Test' } } },
+        }),
+      )
+      .unwrap();
+
+    expect(result).to.equal(undefined);
   });
 });
