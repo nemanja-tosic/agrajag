@@ -9,13 +9,11 @@ export interface ErrorHandlingOptions extends ErrorResponseOptions {
   logger?: Logger;
   /**
    * What the host says as `HttpError`s — e.g. an application's `UnauthenticatedError` as a 401 —
-   * asked in turn after the endpoint's own (`Endpoints.errorMappers`). See ErrorMapper.
-   *
-   * A list, as .NET's options type their extension points (`MvcOptions.Filters`,
-   * `JsonSerializerOptions.Converters`): one mapper is `[mapper]`. FDG's one-or-many is overloads
-   * on a method; an options property that is a function or a list reads as two things.
+   * asked after the endpoint's own (`Endpoints.errorMappers`).
+   * A list, as .NET's options type their extension points: one mapper is `[mapper]`. See
+   * ErrorMapper.
    */
-  errorMappers?: ErrorMapper[];
+  errorMappers?: readonly ErrorMapper[];
 }
 
 export interface ErrorResponseOptions {

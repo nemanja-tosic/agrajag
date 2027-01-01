@@ -23,11 +23,8 @@ export abstract class BaseEndpointFactory<
   TDefinition extends ResourceDefinition,
 > implements IEndpointFactory<TDefinition>
 {
-  /**
-   * What this factory's resolvers throw, said as `HttpError`s (`Endpoints.errorMappers`): declared
-   * once with the service, so every builder its endpoints are mounted on says them.
-   */
-  protected readonly errorMappers: ErrorMapper[] = [];
+  /** The error mappers of the endpoints it creates (`Endpoints.errorMappers`). */
+  protected readonly errorMappers: readonly ErrorMapper[] = [];
 
   protected abstract createExternal(
     definition: TDefinition,

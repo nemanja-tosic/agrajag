@@ -63,32 +63,33 @@ export type UndeferredRelationships<
 };
 
 export abstract class Builder<TDefinitions extends Definitions = {}> {
-  protected readonly serializer: Serializer = new JsonApiSerializer();
+  protected readonly serializer: Serializer;
 
   protected definitions = new DefinitionCollection<TDefinitions>();
   protected endpointBuilder: ServerBuilder | undefined = undefined;
 
-  readonly #schemaFactory: SchemaFactory = new ZodSchemaFactory();
-  readonly #invoke: ResolverInvoke = run => run();
-  readonly #exposeValidationIssues: boolean = false;
-  /** How its routes answer what they catch; a Builder hands it to its server builder. */
+  readonly #schemaFactory: SchemaFactory;
+  readonly #invoke: ResolverInvoke;
+  readonly #exposeValidationIssues: boolean;
+  /**
+   * How its routes answer what they catch; HonoBuilder hands it to its server builder.
+   *
+   * @internal
+   */
   protected readonly errorResponder: ErrorResponder;
 
-  constructor(options?: BuilderOptions) {
-    if (options?.serializer) {
-      this.serializer = options.serializer;
-    }
-    if (options?.schemaFactory) {
-      this.#schemaFactory = options.schemaFactory;
-    }
-    if (options?.exposeValidationIssues !== undefined) {
-      this.#exposeValidationIssues = options.exposeValidationIssues;
-    }
-    if (options?.invoke) {
-      this.#invoke = options.invoke;
-    }
-
-    this.errorResponder = new ErrorResponder(options);
+  constructor({
+    serializer = new JsonApiSerializer(),
+    schemaFactory = new ZodSchemaFactory(),
+    invoke = run => run(),
+    exposeValidationIssues = false,
+    ...errorHandling
+  }: BuilderOptions = {}) {
+    this.serializer = serializer;
+    this.#schemaFactory = schemaFactory;
+    this.#invoke = invoke;
+    this.#exposeValidationIssues = exposeValidationIssues;
+    this.errorResponder = new ErrorResponder(errorHandling);
   }
 
   addEndpointBuilder(endpointBuilder: ServerBuilder): this {

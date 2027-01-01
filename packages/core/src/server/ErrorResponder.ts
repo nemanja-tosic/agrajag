@@ -8,11 +8,13 @@ import type { Logger } from '../Builder.js';
  * Answers what a route caught: as the first error mapper that says it, else as it came. A Builder
  * builds one from its options and hands it to its server builder, so every route answers alike.
  *
- * @internal Not exported from the package: hosts configure it through ErrorHandlingOptions.
+ * Not exported from the package: hosts configure it through ErrorHandlingOptions.
+ *
+ * @internal
  */
 export class ErrorResponder {
   readonly #logger: Logger;
-  readonly #errorMappers: ErrorMapper[];
+  readonly #errorMappers: readonly ErrorMapper[];
   readonly #exposeErrorDetail: boolean;
 
   constructor({
@@ -26,7 +28,7 @@ export class ErrorResponder {
   }
 
   /** This responder, asking these mappers before its own: an endpoint's before the host's. */
-  askingFirst(errorMappers: ErrorMapper[]): ErrorResponder {
+  askingFirst(errorMappers: readonly ErrorMapper[]): ErrorResponder {
     return new ErrorResponder({
       logger: this.#logger,
       errorMappers: [...errorMappers, ...this.#errorMappers],

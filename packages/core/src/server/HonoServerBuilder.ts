@@ -21,10 +21,14 @@ export class HonoServerBuilder extends ServerBuilder {
   #hono = new Hono();
   readonly #errorResponder: ErrorResponder;
 
+  /** `options` says how the routes it builds answer what they catch. */
+  constructor(hono: Hono, options?: HonoServerBuilderOptions);
   /**
-   * `options` says how its routes answer what they catch; a Builder hands its own responder
-   * instead, so the routes it adds and its server builder's answer alike.
+   * HonoBuilder hands its own responder, so its routes and these answer alike.
+   *
+   * @internal
    */
+  constructor(hono: Hono, errorResponder: ErrorResponder);
   constructor(
     hono: Hono,
     options: HonoServerBuilderOptions | ErrorResponder = {},

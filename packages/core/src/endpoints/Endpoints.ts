@@ -16,7 +16,7 @@ export type Endpoints<TDefinition extends ResourceDefinition> = {
    * What these endpoints' resolvers throw, said as `HttpError`s — asked before the builder's
    * `errorMappers`, so the errors a service names are said wherever its endpoints are mounted.
    */
-  errorMappers?: ErrorMapper[];
+  errorMappers?: readonly ErrorMapper[];
 };
 
 type FetchEndpoint<TDefinition extends ResourceDefinition> = {
@@ -94,13 +94,9 @@ type Out<T> = T extends ZodType ? z.infer<T> : never;
 type InferShape<S> = string extends keyof S
   ? Record<string, unknown>
   : {
-      [K in keyof S as IsOptionalSchema<S[K]> extends true ? never : K]: Out<
-        S[K]
-      >;
+      [K in keyof S as IsOptionalSchema<S[K]> extends true ? never : K]: Out<S[K]>;
     } & {
-      [K in keyof S as IsOptionalSchema<S[K]> extends true ? K : never]?: Out<
-        S[K]
-      >;
+      [K in keyof S as IsOptionalSchema<S[K]> extends true ? K : never]?: Out<S[K]>;
     };
 // id + attributes output, mapped directly off the definition's shape. `id` is
 // hoisted out of the mapped type (always a ZodString → string): a conditional
@@ -115,7 +111,7 @@ export type Stored<TSchema extends ResourceDefinition> = Flavor<
     [K in keyof TSchema['relationships']]: TSchema['relationships'][K] extends ResourceDefinition
       ? // a to-one: null when there is none; undefined when the row does not hold it,
         // so its id column (`<key>Id`) is looked up
-        | {
+          | {
               id: z.infer<TSchema['relationships'][K]['schema']['shape']['id']>;
             }
           | Stored<TSchema['relationships'][K]>

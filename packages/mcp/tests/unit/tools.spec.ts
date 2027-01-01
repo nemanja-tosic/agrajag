@@ -293,4 +293,36 @@ describe('McpBuilder', () => {
 
     expect(String(refusal)).to.contain('agrajag endpoint returned 409');
   });
+
+  it('in-process executor answers an endpoint error with the status the endpoints say', async () => {
+    class AlreadyExists extends Error {}
+    const tags = createSchema('tags', z.object({ label: z.string() }));
+    const collection = new DefinitionCollection();
+    collection.addDefinition(tags);
+    const tools = new McpBuilder().addDefinitions(collection).build({
+      namePrefix: 'blog',
+      executor: inProcessExecutor(),
+      endpoints: () =>
+        ({
+          errorMappers: [
+            (error: unknown) =>
+              error instanceof AlreadyExists ? new ConflictError(error.message) : undefined,
+          ],
+          fetch: {
+            self: async () => {
+              throw new AlreadyExists('already there');
+            },
+          },
+        }) as never,
+    });
+
+    let refusal: unknown;
+    try {
+      await toolNamed(tools, 'blog_tags_get').handler({ id: 't9' });
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(String(refusal)).to.contain('agrajag endpoint returned 409');
+  });
 });
