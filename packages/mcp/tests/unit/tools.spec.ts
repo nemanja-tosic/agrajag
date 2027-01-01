@@ -1,5 +1,14 @@
 import { expect } from 'chai';
-import { z, createSchema, ResourceCapabilities, DefinitionCollection } from 'agrajag';
+import {
+  z,
+  createSchema,
+  ResourceCapabilities,
+  DefinitionCollection,
+  ConflictError,
+  type Endpoints,
+  type ErrorMapper,
+  type ResourceDefinition,
+} from 'agrajag';
 import {
   McpBuilder,
   httpExecutor,
@@ -252,5 +261,58 @@ describe('McpBuilder', () => {
     });
     const out = await toolNamed(tools, 'blog_tags_get').handler({ id: 't9' });
     expect(JSON.parse(out)).to.deep.equal({ id: 't9', label: 'in-proc' });
+  });
+
+  describe('in-process executor refusals', () => {
+    class AlreadyExists extends Error {}
+
+    const domainErrors: ErrorMapper = error =>
+      error instanceof AlreadyExists ? new ConflictError(error.message) : undefined;
+
+    const tags = createSchema('tags', z.object({ label: z.string() }));
+
+    /** What the get tool is refused with, its endpoint throwing AlreadyExists. */
+    const refusalOf = async (
+      builder: McpBuilder,
+      errorMappers?: readonly ErrorMapper[],
+    ): Promise<unknown> => {
+      const endpoints: Endpoints<ResourceDefinition> = {
+        errorMappers,
+        fetch: {
+          self: async () => {
+            throw new AlreadyExists('already there');
+          },
+        },
+      };
+
+      const tools = builder
+        .addDefinitions(new DefinitionCollection().addDefinition(tags))
+        .build({
+          namePrefix: 'blog',
+          executor: inProcessExecutor(),
+          endpoints: () => endpoints,
+        });
+
+      return toolNamed(tools, 'blog_tags_get')
+        .handler({ id: 't9' })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+    };
+
+    it("answers an endpoint error with the status the builder's error mappers say", async () => {
+      const refusal = await refusalOf(
+        new McpBuilder({ errorMappers: [domainErrors] }),
+      );
+
+      expect(String(refusal)).to.contain('agrajag endpoint returned 409');
+    });
+
+    it("answers an endpoint error with the status the endpoints' error mappers say", async () => {
+      const refusal = await refusalOf(new McpBuilder(), [domainErrors]);
+
+      expect(String(refusal)).to.contain('agrajag endpoint returned 409');
+    });
   });
 });

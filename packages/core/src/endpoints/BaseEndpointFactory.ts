@@ -17,11 +17,15 @@ import { Document } from '../resources/Resource.js';
 import { ResourceLinkage } from '../resources/ResourceLinkageSchema.js';
 import { IEndpointFactory } from './EndpointFactory.js';
 import { buildPageLinks } from './PageLinks.js';
+import type { ErrorMapper } from '../server/ErrorMapper.js';
 
 export abstract class BaseEndpointFactory<
   TDefinition extends ResourceDefinition,
 > implements IEndpointFactory<TDefinition>
 {
+  /** The error mappers of the endpoints it creates (`Endpoints.errorMappers`). */
+  protected readonly errorMappers: readonly ErrorMapper[] = [];
+
   protected abstract createExternal(
     definition: TDefinition,
   ): Resolver<TDefinition>;
@@ -69,7 +73,7 @@ export abstract class BaseEndpointFactory<
     serializer: Serializer,
     { createId = () => 'nullid' }: { createId?: () => string } = {},
   ): Endpoints<TDefinition> {
-    let endpoints: Endpoints<TDefinition> = {};
+    let endpoints: Endpoints<TDefinition> = { errorMappers: this.errorMappers };
 
     if (definition.capabilities & ResourceCapabilities.FetchSelf) {
       endpoints = {
@@ -343,20 +347,20 @@ export abstract class BaseEndpointFactory<
       ),
     );
 
-    const copy = Object.defineProperties(
+    // The entity's own descriptors, so its unrequested getters stay unwalked; each resolved key
+    // replaces its descriptor rather than redefining it, which a non-configurable getter refuses.
+    return Object.defineProperties(
       {},
-      Object.getOwnPropertyDescriptors(entity),
-    ) as Record<string, unknown>;
-    for (const [key, value] of Object.entries(resolved)) {
-      Object.defineProperty(copy, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-
-    return copy as Denormalized<TDefinition>;
+      {
+        ...Object.getOwnPropertyDescriptors(entity),
+        ...Object.fromEntries(
+          Object.entries(resolved).map(([key, value]) => [
+            key,
+            { value, enumerable: true, configurable: true, writable: true },
+          ]),
+        ),
+      },
+    ) as Denormalized<TDefinition>;
   }
 
   // A record built at runtime cannot satisfy Denormalized of a type parameter.

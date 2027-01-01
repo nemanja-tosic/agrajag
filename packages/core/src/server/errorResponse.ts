@@ -1,5 +1,20 @@
 import { Response } from './ServerBuilder.js';
 import { HttpError } from './HttpError.js';
+import type { ErrorMapper } from './ErrorMapper.js';
+import type { Logger } from '../Builder.js';
+
+/** How a route answers what it caught; Builder and HonoServerBuilder take it alike. */
+export interface ErrorHandlingOptions extends ErrorResponseOptions {
+  /** Where an error the response hides goes. Defaults to `console`. */
+  logger?: Logger;
+  /**
+   * What the host says as `HttpError`s — e.g. an application's `UnauthenticatedError` as a 401 —
+   * asked after the endpoint's own (`Endpoints.errorMappers`).
+   * A list, as .NET's options type their extension points: one mapper is `[mapper]`. See
+   * ErrorMapper.
+   */
+  errorMappers?: readonly ErrorMapper[];
+}
 
 export interface ErrorResponseOptions {
   /**
@@ -24,6 +39,7 @@ export const createErrorResponse = (
             status: String(error.status),
             title: error.title,
             detail: error.message,
+            ...(error.source && { source: error.source }),
           },
         ],
       },

@@ -4,6 +4,7 @@ import { ResourceDefinition } from '../resources/ResourceDefinition.js';
 import { ResourceLinkage } from '../resources/ResourceLinkageSchema.js';
 import { Resource } from '../resources/Resource.js';
 import { ErrorObject } from '../resources/Error.js';
+import type { HttpErrorStatus } from './HttpError.js';
 
 /**
  * Which logical endpoint an `add*` call represents, passed so adapters don't have
@@ -64,7 +65,7 @@ export abstract class ServerBuilder {
   ): void;
 }
 
-export type StatusCode = 200 | 201 | 202 | 204 | 400 | 401 | 403 | 404 | 500;
+export type StatusCode = 200 | 201 | 202 | 204 | HttpErrorStatus | 500;
 
 // FIXME: the response contains a top level object (data, errors or meta).
 //  Things work right now, but the types are incorrect.

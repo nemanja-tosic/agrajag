@@ -7,12 +7,13 @@ import {
 import { ResolverQueryParams, User } from './application/Resolver.js';
 import { ZodSchemaFactory } from './schema/ZodSchemaFactory.js';
 import { SchemaFactory } from './schema/SchemaFactory.js';
-import { Response, ServerBuilder } from './server/ServerBuilder.js';
-import { createErrorResponse } from './server/errorResponse.js';
+import { ServerBuilder } from './server/ServerBuilder.js';
+import { ErrorHandlingOptions } from './server/errorResponse.js';
+import { ErrorResponder } from './server/ErrorResponder.js';
 import { Definitions } from './api/Definitions.js';
 import { DefinitionCollection } from './api/DefinitionCollection.js';
 import { Endpoints } from './endpoints/Endpoints.js';
-import { BadRequestError, HttpError } from './server/HttpError.js';
+import { BadRequestError } from './server/HttpError.js';
 import { ZodError } from 'zod';
 
 export interface Logger {
@@ -26,16 +27,19 @@ export interface Logger {
  * and can roll back *before* the Builder catches it and renders the error
  * response. `params` is the resolver's query params (carrying the request user
  * etc.). Defaults to a passthrough that just runs the resolver.
+ *
+ * Not for saying errors as HTTP: a wrapper's `.catch` misses a resolver that
+ * throws as it is called, and errors have their own mapping — `errorMappers`,
+ * on the builder and on the endpoints.
  */
 export type ResolverInvoke = <T>(
   run: () => Promise<T>,
   params: ResolverQueryParams<ResourceDefinition, User>,
 ) => Promise<T>;
 
-export interface BuilderOptions {
+export interface BuilderOptions extends ErrorHandlingOptions {
   serializer?: Serializer;
   schemaFactory?: SchemaFactory;
-  logger?: Logger;
   invoke?: ResolverInvoke;
   /**
    * Whether the 400 for a request body that fails schema validation names the
@@ -44,12 +48,6 @@ export interface BuilderOptions {
    * hidden the issues go to the logger instead so they are never silent.
    */
   exposeValidationIssues?: boolean;
-  /**
-   * Whether the generic 500 for an unexpected error names the underlying
-   * error in the response instead of "An unexpected error occurred". Off by
-   * default — see ErrorResponseOptions.
-   */
-  exposeErrorDetail?: boolean;
 }
 
 export type DeferredRelationships = unknown;
@@ -65,36 +63,38 @@ export type UndeferredRelationships<
 };
 
 export abstract class Builder<TDefinitions extends Definitions = {}> {
-  protected readonly serializer: Serializer = new JsonApiSerializer();
+  protected readonly serializer: Serializer;
 
   protected definitions = new DefinitionCollection<TDefinitions>();
   protected endpointBuilder: ServerBuilder | undefined = undefined;
 
-  readonly #schemaFactory: SchemaFactory = new ZodSchemaFactory();
-  readonly #logger: Logger = console;
-  readonly #invoke: ResolverInvoke = run => run();
-  readonly #exposeValidationIssues: boolean = false;
-  readonly #exposeErrorDetail: boolean = false;
+  readonly #schemaFactory: SchemaFactory;
+  readonly #invoke: ResolverInvoke;
+  readonly #exposeValidationIssues: boolean;
+  readonly #errorResponder: ErrorResponder;
 
-  constructor(options?: BuilderOptions) {
-    if (options?.serializer) {
-      this.serializer = options.serializer;
-    }
-    if (options?.schemaFactory) {
-      this.#schemaFactory = options.schemaFactory;
-    }
-    if (options?.logger) {
-      this.#logger = options.logger;
-    }
-    if (options?.exposeValidationIssues !== undefined) {
-      this.#exposeValidationIssues = options.exposeValidationIssues;
-    }
-    if (options?.exposeErrorDetail !== undefined) {
-      this.#exposeErrorDetail = options.exposeErrorDetail;
-    }
-    if (options?.invoke) {
-      this.#invoke = options.invoke;
-    }
+  constructor({
+    serializer = new JsonApiSerializer(),
+    schemaFactory = new ZodSchemaFactory(),
+    invoke = run => run(),
+    exposeValidationIssues = false,
+    ...errorHandling
+  }: BuilderOptions = {}) {
+    this.serializer = serializer;
+    this.#schemaFactory = schemaFactory;
+    this.#invoke = invoke;
+    this.#exposeValidationIssues = exposeValidationIssues;
+    this.#errorResponder = new ErrorResponder(errorHandling);
+  }
+
+  /**
+   * How a builder's routes answer what they catch, for HonoBuilder to hand its server builder. A
+   * static on Builder, so the field stays private and no subclass shadows it.
+   *
+   * @internal
+   */
+  protected static errorResponderOf(builder: Builder): ErrorResponder {
+    return builder.#errorResponder;
   }
 
   addEndpointBuilder(endpointBuilder: ServerBuilder): this {
@@ -112,6 +112,9 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     }
 
     const type = definition.type;
+    const errorResponder = this.#errorResponder.askingFirst(
+      endpoints.errorMappers ?? [],
+    );
 
     if (definition.capabilities & ResourceCapabilities.FetchCollection) {
       serverBuilder.addGet(
@@ -131,7 +134,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('fetch.collection endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const body = await this.#invoke(() => endpoint(params), params);
 
             await respond({
@@ -139,10 +142,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: body ? 200 : 400,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         { kind: 'collection' },
       );
@@ -165,7 +165,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('fetch.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const body = await this.#invoke(() => endpoint(params), params);
 
             await respond({
@@ -173,10 +173,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: body ? 200 : 404,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         { kind: 'entity' },
       );
@@ -204,7 +201,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('create.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               () =>
                 endpoint(
@@ -222,10 +219,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 201,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         { kind: 'create' },
       );
@@ -252,7 +246,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('create.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               () =>
                 endpoint(
@@ -270,10 +264,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         { kind: 'update' },
       );
@@ -296,7 +287,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
             throw new Error('delete.self endpoint is not defined');
           }
 
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(() => endpoint(params), params);
             if (!data) {
               return await respond({ status: 202 });
@@ -307,10 +298,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         { kind: 'delete' },
       );
@@ -332,7 +320,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
         () => this.#schemaFactory.createEndpointSchema(definition),
         `/${type}/:id/relationships/${key}`,
         async (params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               async () => endpoints.fetch?.related?.[key](params as any),
               params,
@@ -343,10 +331,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -375,7 +360,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
           }),
         `/${type}/:id/relationships/${key}`,
         async (body, params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             //fixme: data is not denormalized
             const data = (await this.#invoke(
               async () =>
@@ -392,10 +377,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -424,7 +406,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
           }),
         `/${type}/:id/relationships/${key}`,
         async (body, params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             //fixme: data is not denormalized
             const data = (await this.#invoke(
               async () =>
@@ -441,10 +423,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -474,7 +453,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
           }),
         `/${type}/:id/relationships/${key}`,
         async (body, params, respond) => {
-          try {
+          await errorResponder.answering(respond, async () => {
             const data = await this.#invoke(
               async () =>
                 endpoints.delete?.related?.[key](body as any, params as any),
@@ -486,10 +465,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               status: 200,
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
-          } catch (error) {
-            await this.#logError(error as Error);
-            await respond(this.#createUnhandledErrorResponse(error as Error));
-          }
+          });
         },
         {
           kind: 'relationship',
@@ -509,7 +485,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     } catch (error) {
       if (error instanceof ZodError) {
         if (!this.#exposeValidationIssues) {
-          void this.#logger.error(error);
+          void this.#errorResponder.log(error);
           throw new BadRequestError('Invalid request body');
         }
         throw new BadRequestError(
@@ -520,16 +496,5 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
       }
       throw error;
     }
-  }
-
-  async #logError(error: Error): Promise<void> {
-    if (error instanceof HttpError) return;
-    this.#logger.error(error);
-  }
-
-  #createUnhandledErrorResponse(error: Error): Response {
-    return createErrorResponse(error, {
-      exposeErrorDetail: this.#exposeErrorDetail,
-    });
   }
 }

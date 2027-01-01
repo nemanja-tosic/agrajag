@@ -8,6 +8,7 @@ import {
 import { createResponse } from '../support/createResponse.js';
 import { getApi } from '../support/getApi.js';
 import { createDenormalized } from '../support/createDenormalized.js';
+import { createAcceptedResponse } from '../support/createAcceptedResponse.js';
 
 describe('ReduxBuilder automated refetching', () => {
   it('should implement automated fetches for POST /type for collections', async () => {
@@ -29,6 +30,39 @@ describe('ReduxBuilder automated refetching', () => {
           user: { id: 'users/1', fullName: 'Lorem Ipsum' },
         }),
       );
+
+    await store.dispatch(api.endpoints.getUsers.initiate({}));
+
+    await store.dispatch(
+      api.endpoints.postUsers.initiate(
+        createPostRequest(user, {
+          type: 'users',
+          attributes: { fullName: 'Test' },
+        }),
+      ),
+    );
+
+    const secondGet = await store.dispatch(api.endpoints.getUsers.initiate({}));
+
+    expect(secondGet.data).to.deep.equal(
+      createDenormalized(user, [{ id: 'users/1', fullName: 'Test' }]),
+    );
+  });
+
+  // A write answered without the row still names its type, so the lists of that type refresh.
+  it('should refetch collections after a POST accepted without a body', async () => {
+    const { api, store, stubFetchFn } = getApi();
+
+    stubFetchFn
+      .withArgs(match({ url: 'http://localhost:3000/users?', method: 'GET' }))
+      .onFirstCall()
+      .resolves(createResponse(user, []))
+      .onSecondCall()
+      .resolves(createResponse(user, [{ id: 'users/1', fullName: 'Test' }]));
+
+    stubFetchFn
+      .withArgs(match({ url: 'http://localhost:3000/users?', method: 'POST' }))
+      .resolves(createAcceptedResponse());
 
     await store.dispatch(api.endpoints.getUsers.initiate({}));
 

@@ -1,4 +1,5 @@
-import { Builder, BuilderOptions, DefinitionCollection, Logger } from 'agrajag';
+import { Builder, BuilderOptions } from '../Builder.js';
+import { DefinitionCollection } from '../api/DefinitionCollection.js';
 import { HonoServerBuilder } from './HonoServerBuilder.js';
 import { Hono } from 'hono';
 import { Definitions } from '../api/Definitions.js';
@@ -14,8 +15,6 @@ export class HonoBuilder<
   TDefinitions extends Definitions = {},
 > extends Builder<TDefinitions> {
   readonly #hono: Hono;
-  readonly #logger?: Logger;
-  readonly #exposeErrorDetail?: boolean;
 
   constructor(honoOrOptions: Hono | (BuilderOptions & { hono?: Hono }) = {}) {
     const options =
@@ -24,8 +23,6 @@ export class HonoBuilder<
     super(options);
 
     this.#hono = options.hono ?? new Hono();
-    this.#logger = options.logger;
-    this.#exposeErrorDetail = options.exposeErrorDetail;
   }
 
   addDefinitions<TNewDefinitions extends Definitions>(
@@ -37,10 +34,10 @@ export class HonoBuilder<
   }
 
   build(factories: Factories<TDefinitions>) {
-    const honoServerBuilder = new HonoServerBuilder(this.#hono, {
-      logger: this.#logger,
-      exposeErrorDetail: this.#exposeErrorDetail,
-    });
+    const honoServerBuilder = new HonoServerBuilder(
+      this.#hono,
+      Builder.errorResponderOf(this),
+    );
     const openApiDecorator = new OpenApiEndpointBuilderDecorator(
       honoServerBuilder,
     );

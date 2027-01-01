@@ -56,7 +56,7 @@ export class ReduxServerBuilder<
         [this.#mapParts('get', path)]: builder.query<
           Denormalized<TDefinition>[] | Denormalized<TDefinition> | undefined,
           QueryParams<TDefinition> & { id?: string },
-          Document<TDefinition>
+          Document<TDefinition> | null
         >({
           query: ({ id, ...params }) => ({
             url: this.#getPath(path, id),
@@ -97,7 +97,7 @@ export class ReduxServerBuilder<
             id: string;
             body: { data: Resource<TDefinition> };
           },
-          SingleResourceDocument<TDefinition>
+          SingleResourceDocument<TDefinition> | null
         >({
           query: ({ id, body, ...params }) => ({
             url: this.#getPath(path, id),
@@ -128,7 +128,7 @@ export class ReduxServerBuilder<
             id: string;
             body: { data: Resource<TDefinition> };
           },
-          SingleResourceDocument<TDefinition>
+          SingleResourceDocument<TDefinition> | null
         >({
           query: ({ id, body, ...params }) => ({
             url: this.#getPath(path, id),
@@ -156,7 +156,7 @@ export class ReduxServerBuilder<
         [this.#mapParts('post', path)]: builder.mutation<
           Denormalized<TDefinition> | undefined,
           QueryParams<TDefinition> & { body: { data: Resource<TDefinition> } },
-          SingleResourceDocument<TDefinition>
+          SingleResourceDocument<TDefinition> | null
         >({
           query: ({ body, ...params }) => ({
             url: path,
@@ -189,30 +189,33 @@ export class ReduxServerBuilder<
 
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: SingleResourceDocument<TDefinition> | undefined,
+    response: SingleResourceDocument<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<Denormalized<TDefinition> | undefined>;
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: MultipleResourceDocument<TDefinition> | undefined,
+    response: MultipleResourceDocument<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<Denormalized<TDefinition>[] | undefined>;
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: Document<TDefinition> | undefined,
+    response: Document<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<
     Denormalized<TDefinition> | Denormalized<TDefinition>[] | undefined
   >;
   async #transformResponse<TDefinition extends ResourceDefinition>(
     definition: TDefinition,
-    response: Document<TDefinition> | undefined,
+    response: Document<TDefinition> | null | undefined,
     params: QueryParams<TDefinition>,
   ): Promise<
     Denormalized<TDefinition> | Denormalized<TDefinition>[] | undefined
   > {
-    if (!response) {
-      return response;
+    // A response with no body (a 202 or 204) is null (fetchBaseQuery's empty body), and undefined
+    // is taken alike: the endpoint answers undefined, as its type says, so what reads the answer
+    // (the tags) takes it as none.
+    if (response === null || response === undefined) {
+      return undefined;
     }
 
     try {

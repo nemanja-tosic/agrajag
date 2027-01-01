@@ -5,12 +5,20 @@ import { ResourceDefinition } from '../resources/ResourceDefinition.js';
 import { QueryParams } from './QueryParams.js';
 import { ResourceLinkage } from '../resources/ResourceLinkageSchema.js';
 import { Document } from '../resources/Resource.js';
+import type { ErrorMapper } from '../server/ErrorMapper.js';
 
 export type Endpoints<TDefinition extends ResourceDefinition> = {
   fetch?: FetchEndpoint<TDefinition>;
   create?: MutateEndpoint<TDefinition>;
   patch?: MutateEndpoint<TDefinition>;
   delete?: DeleteEndpoint<TDefinition>;
+  /**
+   * The one member that is not an endpoint: what these endpoints' resolvers throw, said as
+   * `HttpError`s — asked before the builder's `errorMappers`, so a service's errors are said
+   * wherever its endpoints are mounted. An included row is answered by the primary route, so with
+   * its mappers (then the builder's), not those of the included resource's factory.
+   */
+  errorMappers?: readonly ErrorMapper[];
 };
 
 type FetchEndpoint<TDefinition extends ResourceDefinition> = {
