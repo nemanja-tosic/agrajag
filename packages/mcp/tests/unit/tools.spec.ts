@@ -5,6 +5,9 @@ import {
   ResourceCapabilities,
   DefinitionCollection,
   ConflictError,
+  type Endpoints,
+  type ErrorMapper,
+  type ResourceDefinition,
 } from 'agrajag';
 import {
   McpBuilder,
@@ -260,69 +263,56 @@ describe('McpBuilder', () => {
     expect(JSON.parse(out)).to.deep.equal({ id: 't9', label: 'in-proc' });
   });
 
-  it('in-process executor answers an endpoint error with the status its error mappers say', async () => {
+  describe('in-process executor refusals', () => {
     class AlreadyExists extends Error {}
+
+    const domainErrors: ErrorMapper = error =>
+      error instanceof AlreadyExists ? new ConflictError(error.message) : undefined;
+
     const tags = createSchema('tags', z.object({ label: z.string() }));
-    const collection = new DefinitionCollection();
-    collection.addDefinition(tags);
-    const tools = new McpBuilder({
-      errorMappers: [
-        error => (error instanceof AlreadyExists ? new ConflictError(error.message) : undefined),
-      ],
-    })
-      .addDefinitions(collection)
-      .build({
-        namePrefix: 'blog',
-        executor: inProcessExecutor(),
-        endpoints: () =>
-          ({
-            fetch: {
-              self: async () => {
-                throw new AlreadyExists('already there');
-              },
-            },
-          }) as never,
-      });
 
-    let refusal: unknown;
-    try {
-      await toolNamed(tools, 'blog_tags_get').handler({ id: 't9' });
-    } catch (error) {
-      refusal = error;
-    }
-
-    expect(String(refusal)).to.contain('agrajag endpoint returned 409');
-  });
-
-  it('in-process executor answers an endpoint error with the status the endpoints say', async () => {
-    class AlreadyExists extends Error {}
-    const tags = createSchema('tags', z.object({ label: z.string() }));
-    const collection = new DefinitionCollection();
-    collection.addDefinition(tags);
-    const tools = new McpBuilder().addDefinitions(collection).build({
-      namePrefix: 'blog',
-      executor: inProcessExecutor(),
-      endpoints: () =>
-        ({
-          errorMappers: [
-            (error: unknown) =>
-              error instanceof AlreadyExists ? new ConflictError(error.message) : undefined,
-          ],
-          fetch: {
-            self: async () => {
-              throw new AlreadyExists('already there');
-            },
+    /** What the get tool is refused with, its endpoint throwing AlreadyExists. */
+    const refusalOf = async (
+      builder: McpBuilder,
+      errorMappers?: readonly ErrorMapper[],
+    ): Promise<unknown> => {
+      const endpoints: Endpoints<ResourceDefinition> = {
+        errorMappers,
+        fetch: {
+          self: async () => {
+            throw new AlreadyExists('already there');
           },
-        }) as never,
+        },
+      };
+
+      const tools = builder
+        .addDefinitions(new DefinitionCollection().addDefinition(tags))
+        .build({
+          namePrefix: 'blog',
+          executor: inProcessExecutor(),
+          endpoints: () => endpoints,
+        });
+
+      return toolNamed(tools, 'blog_tags_get')
+        .handler({ id: 't9' })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+    };
+
+    it("answers an endpoint error with the status the builder's error mappers say", async () => {
+      const refusal = await refusalOf(
+        new McpBuilder({ errorMappers: [domainErrors] }),
+      );
+
+      expect(String(refusal)).to.contain('agrajag endpoint returned 409');
     });
 
-    let refusal: unknown;
-    try {
-      await toolNamed(tools, 'blog_tags_get').handler({ id: 't9' });
-    } catch (error) {
-      refusal = error;
-    }
+    it("answers an endpoint error with the status the endpoints' error mappers say", async () => {
+      const refusal = await refusalOf(new McpBuilder(), [domainErrors]);
 
-    expect(String(refusal)).to.contain('agrajag endpoint returned 409');
+      expect(String(refusal)).to.contain('agrajag endpoint returned 409');
+    });
   });
 });
