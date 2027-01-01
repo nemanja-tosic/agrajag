@@ -7,7 +7,8 @@ import {
   MutationHandler,
   Response,
 } from './ServerBuilder.js';
-import { ErrorHandlingOptions, ErrorResponder } from './errorResponse.js';
+import { ErrorHandlingOptions } from './errorResponse.js';
+import { ErrorResponder } from './ErrorResponder.js';
 import * as qs from 'qs';
 
 /** A list param as `qs` parses it: one value or comma-joined ones a string, indexed ones a list. */
@@ -20,11 +21,19 @@ export class HonoServerBuilder extends ServerBuilder {
   #hono = new Hono();
   readonly #errorResponder: ErrorResponder;
 
-  constructor(hono: Hono, options: HonoServerBuilderOptions = {}) {
+  /**
+   * `options` says how its routes answer what they catch; a Builder hands its own responder
+   * instead, so the routes it adds and its server builder's answer alike.
+   */
+  constructor(
+    hono: Hono,
+    options: HonoServerBuilderOptions | ErrorResponder = {},
+  ) {
     super();
 
     this.#hono = hono;
-    this.#errorResponder = new ErrorResponder(options);
+    this.#errorResponder =
+      options instanceof ErrorResponder ? options : new ErrorResponder(options);
   }
 
   addGet<

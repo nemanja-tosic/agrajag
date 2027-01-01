@@ -9,15 +9,17 @@ import {
   ConflictError,
   UnauthorizedError,
 } from '../../../src/server/HttpError.js';
-import type { ErrorMapper } from '../../../src/server/errorResponse.js';
+import type { ErrorMapper } from '../../../src/server/ErrorMapper.js';
+import { BaseEndpointFactory } from '../../../src/endpoints/BaseEndpointFactory.js';
+import type { Resolver } from '../../../src/application/Resolver.js';
 import type { ErrorObject } from '../../../src/resources/Error.js';
 import type { EndpointSchema } from '../../../src/endpoints/Endpoints.js';
 import type { ResourceDefinition } from '../../../src/resources/ResourceDefinition.js';
 
 // An application names its refusals by kind, not by HTTP status; the REST edge says them as HTTP
-// once, for every route, through `mapError` — a resolver method that throws as it is called and
-// one that rejects alike.
-describe('mapError', () => {
+// once, for every route, through error mappers — the endpoint's own, then the builder's — a
+// resolver method that throws as it is called and one that rejects alike.
+describe('errorMappers', () => {
   class NotSignedIn extends Error {}
   class AlreadyExists extends Error {}
 
@@ -64,7 +66,7 @@ describe('mapError', () => {
       return new HonoBuilder({
         hono: new Hono(),
         logger: { error: e => void captured.push(e) },
-        mapError: [callerErrors, domainErrors],
+        errorMappers: [callerErrors, domainErrors],
       })
         .addDefinitions(
           new DefinitionCollection()
@@ -152,7 +154,7 @@ describe('mapError', () => {
     const buildApp = (error: Error, captured: Error[] = []): Hono =>
       new HonoServerBuilder(new Hono(), {
         logger: { error: e => void captured.push(e) },
-        mapError: domainErrors,
+        errorMappers: [domainErrors],
       })
         .addGet(stubSchema, stubEndpointSchema, '/things', () => {
           throw error;
@@ -182,13 +184,70 @@ describe('mapError', () => {
       expect(res.status).to.equal(409);
     });
 
-    it('leaves an error the mapper passes on as it came: a logged 500', async () => {
+    it('leaves an error its mappers pass on as it came: a logged 500', async () => {
       const captured: Error[] = [];
       const cause = new Error('boom');
       const res = await buildApp(cause, captured).request('/things');
 
       expect(res.status).to.equal(500);
       expect(captured).to.deep.equal([cause]);
+    });
+  });
+
+  describe('declared on the endpoints', () => {
+    const things = createSchema('things', z.object({ name: z.string() }));
+
+    /** A service's endpoints that say their own caller errors, whatever builder mounts them. */
+    class RefusingEndpointFactory extends BaseEndpointFactory<typeof things> {
+      protected readonly errorMappers = [callerErrors];
+      readonly #error: Error;
+
+      constructor(error: Error) {
+        super();
+
+        this.#error = error;
+      }
+
+      protected createExternal(): Resolver<typeof things> {
+        const error = this.#error;
+
+        return {
+          byId: async () => {
+            throw error;
+          },
+          [Symbol.asyncDispose]: async () => undefined,
+        } as unknown as Resolver<typeof things>;
+      }
+    }
+
+    const mount = (error: Error, errorMappers?: ErrorMapper[]): Hono =>
+      new HonoBuilder({
+        hono: new Hono(),
+        logger: { error: () => undefined },
+        errorMappers,
+      })
+        .addDefinitions(new DefinitionCollection().addDefinition(things))
+        .build({ things: new RefusingEndpointFactory(error) });
+
+    it('says them on a builder that maps nothing', async () => {
+      const res = await mount(new NotSignedIn()).request('/things/1');
+
+      expect(res.status).to.equal(401);
+    });
+
+    it('asks the builder after the endpoints', async () => {
+      const app = mount(new AlreadyExists(), [domainErrors]);
+
+      expect((await app.request('/things/1')).status).to.equal(409);
+    });
+
+    it('asks the endpoints before the builder', async () => {
+      const app = mount(new NotSignedIn(), [
+        error =>
+          error instanceof NotSignedIn ? new ConflictError() : undefined,
+      ]);
+
+      expect((await app.request('/things/1')).status).to.equal(401);
     });
   });
 });

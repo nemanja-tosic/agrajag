@@ -15,7 +15,6 @@ export class HonoBuilder<
   TDefinitions extends Definitions = {},
 > extends Builder<TDefinitions> {
   readonly #hono: Hono;
-  readonly #options: BuilderOptions;
 
   constructor(honoOrOptions: Hono | (BuilderOptions & { hono?: Hono }) = {}) {
     const options =
@@ -24,7 +23,6 @@ export class HonoBuilder<
     super(options);
 
     this.#hono = options.hono ?? new Hono();
-    this.#options = options;
   }
 
   addDefinitions<TNewDefinitions extends Definitions>(
@@ -36,7 +34,10 @@ export class HonoBuilder<
   }
 
   build(factories: Factories<TDefinitions>) {
-    const honoServerBuilder = new HonoServerBuilder(this.#hono, this.#options);
+    const honoServerBuilder = new HonoServerBuilder(
+      this.#hono,
+      this.errorResponder,
+    );
     const openApiDecorator = new OpenApiEndpointBuilderDecorator(
       honoServerBuilder,
     );

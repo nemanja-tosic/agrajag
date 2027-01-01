@@ -17,11 +17,18 @@ import { Document } from '../resources/Resource.js';
 import { ResourceLinkage } from '../resources/ResourceLinkageSchema.js';
 import { IEndpointFactory } from './EndpointFactory.js';
 import { buildPageLinks } from './PageLinks.js';
+import type { ErrorMapper } from '../server/ErrorMapper.js';
 
 export abstract class BaseEndpointFactory<
   TDefinition extends ResourceDefinition,
 > implements IEndpointFactory<TDefinition>
 {
+  /**
+   * What this factory's resolvers throw, said as `HttpError`s (`Endpoints.errorMappers`): declared
+   * once with the service, so every builder its endpoints are mounted on says them.
+   */
+  protected readonly errorMappers: ErrorMapper[] = [];
+
   protected abstract createExternal(
     definition: TDefinition,
   ): Resolver<TDefinition>;
@@ -69,7 +76,7 @@ export abstract class BaseEndpointFactory<
     serializer: Serializer,
     { createId = () => 'nullid' }: { createId?: () => string } = {},
   ): Endpoints<TDefinition> {
-    let endpoints: Endpoints<TDefinition> = {};
+    let endpoints: Endpoints<TDefinition> = { errorMappers: this.errorMappers };
 
     if (definition.capabilities & ResourceCapabilities.FetchSelf) {
       endpoints = {

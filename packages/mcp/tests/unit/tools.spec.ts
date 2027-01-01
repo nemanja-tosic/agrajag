@@ -260,14 +260,15 @@ describe('McpBuilder', () => {
     expect(JSON.parse(out)).to.deep.equal({ id: 't9', label: 'in-proc' });
   });
 
-  it('in-process executor answers an endpoint error with the status mapError says', async () => {
+  it('in-process executor answers an endpoint error with the status its error mappers say', async () => {
     class AlreadyExists extends Error {}
     const tags = createSchema('tags', z.object({ label: z.string() }));
     const collection = new DefinitionCollection();
     collection.addDefinition(tags);
     const tools = new McpBuilder({
-      mapError: error =>
-        error instanceof AlreadyExists ? new ConflictError(error.message) : undefined,
+      errorMappers: [
+        error => (error instanceof AlreadyExists ? new ConflictError(error.message) : undefined),
+      ],
     })
       .addDefinitions(collection)
       .build({

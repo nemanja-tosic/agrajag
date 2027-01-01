@@ -8,10 +8,8 @@ import { ResolverQueryParams, User } from './application/Resolver.js';
 import { ZodSchemaFactory } from './schema/ZodSchemaFactory.js';
 import { SchemaFactory } from './schema/SchemaFactory.js';
 import { ServerBuilder } from './server/ServerBuilder.js';
-import {
-  ErrorHandlingOptions,
-  ErrorResponder,
-} from './server/errorResponse.js';
+import { ErrorHandlingOptions } from './server/errorResponse.js';
+import { ErrorResponder } from './server/ErrorResponder.js';
 import { Definitions } from './api/Definitions.js';
 import { DefinitionCollection } from './api/DefinitionCollection.js';
 import { Endpoints } from './endpoints/Endpoints.js';
@@ -29,6 +27,10 @@ export interface Logger {
  * and can roll back *before* the Builder catches it and renders the error
  * response. `params` is the resolver's query params (carrying the request user
  * etc.). Defaults to a passthrough that just runs the resolver.
+ *
+ * Not for saying errors as HTTP: a wrapper's `.catch` misses a resolver that
+ * throws as it is called, and errors have their own mapping — `errorMappers`,
+ * on the builder and on the endpoints.
  */
 export type ResolverInvoke = <T>(
   run: () => Promise<T>,
@@ -67,10 +69,10 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
   protected endpointBuilder: ServerBuilder | undefined = undefined;
 
   readonly #schemaFactory: SchemaFactory = new ZodSchemaFactory();
-  readonly #logger: Logger = console;
   readonly #invoke: ResolverInvoke = run => run();
   readonly #exposeValidationIssues: boolean = false;
-  readonly #errorResponder: ErrorResponder;
+  /** How its routes answer what they catch; a Builder hands it to its server builder. */
+  protected readonly errorResponder: ErrorResponder;
 
   constructor(options?: BuilderOptions) {
     if (options?.serializer) {
@@ -79,9 +81,6 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     if (options?.schemaFactory) {
       this.#schemaFactory = options.schemaFactory;
     }
-    if (options?.logger) {
-      this.#logger = options.logger;
-    }
     if (options?.exposeValidationIssues !== undefined) {
       this.#exposeValidationIssues = options.exposeValidationIssues;
     }
@@ -89,7 +88,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
       this.#invoke = options.invoke;
     }
 
-    this.#errorResponder = new ErrorResponder(options);
+    this.errorResponder = new ErrorResponder(options);
   }
 
   addEndpointBuilder(endpointBuilder: ServerBuilder): this {
@@ -107,6 +106,9 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     }
 
     const type = definition.type;
+    const errorResponder = this.errorResponder.askingFirst(
+      endpoints.errorMappers ?? [],
+    );
 
     if (definition.capabilities & ResourceCapabilities.FetchCollection) {
       serverBuilder.addGet(
@@ -135,7 +137,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         { kind: 'collection' },
@@ -168,7 +170,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         { kind: 'entity' },
@@ -216,7 +218,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         { kind: 'create' },
@@ -263,7 +265,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         { kind: 'update' },
@@ -299,7 +301,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         { kind: 'delete' },
@@ -334,7 +336,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         {
@@ -382,7 +384,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         {
@@ -430,7 +432,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         {
@@ -474,7 +476,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
               headers: { 'Content-Type': 'application/vnd.api+json' },
             });
           } catch (error) {
-            await respond(await this.#errorResponder.respondTo(error));
+            await respond(await errorResponder.respondTo(error));
           }
         },
         {
@@ -495,7 +497,7 @@ export abstract class Builder<TDefinitions extends Definitions = {}> {
     } catch (error) {
       if (error instanceof ZodError) {
         if (!this.#exposeValidationIssues) {
-          void this.#logger.error(error);
+          void this.errorResponder.log(error);
           throw new BadRequestError('Invalid request body');
         }
         throw new BadRequestError(
